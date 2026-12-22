@@ -162,6 +162,68 @@
     .cat-seg.on-illustration { background: #2563eb; }
     .cat-seg.on-character { background: #9333ea; }
 
+    /* 最下部：期間比較・年度管理 */
+    .archive-section { display: grid; gap: 16px; }
+    .archive-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .archive-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .export-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fafbfd;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .compare-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: #fafbfd;
+      display: grid;
+      gap: 4px;
+    }
+    .compare-box strong { font-size: 22px; }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    @media (max-width: 820px) { .charts-grid { grid-template-columns: 1fr; } }
+    .bar-chart { display: grid; gap: 10px; }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 94px;
+      gap: 10px;
+      align-items: center;
+      font-size: 13px;
+    }
+    .bar-track {
+      height: 18px;
+      border-radius: 999px;
+      background: #eef2f6;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    .bar-fill.quarter { background: #7c3aed; }
+
     .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
     .item-card {
       border: 1px solid var(--border);
@@ -246,6 +308,7 @@
     </section>
 
     <section id="viewContainer"></section>
+    <section id="archiveContainer" class="card archive-section"></section>
   </main>
 
   <dialog id="itemDialog">
@@ -348,7 +411,6 @@
 
   <script>
     const STORAGE_KEY = 'okbechi_dashboard_v4';
-    const LEGACY_KEYS = ['okbechi_dashboard_v3', 'okbechi_dashboard_v2', 'okbechi_dashboard_v1'];
 
     const TYPE_LABELS = {
       plot: 'ネーム',
@@ -375,29 +437,9 @@
       return `${y}-${m}-${day}`;
     }
 
-    // 初期ページ数はすべて0（実際の作業とズレないようにする）
     const seedData = {
       version: 4,
-      items: [
-        {
-          id: 'm-1', type: 'manga', title: '第1話 ネーム〜下書き', status: '進行中',
-          dueDate: '', thumbDataUrl: '',
-          publicNote: '全24ページ予定。日常コメディ導入。',
-          privateNote: '4ページ目の背景パース要確認',
-          updatedAt: new Date().toISOString(),
-          logs: []
-        },
-        {
-          id: 'c-1', type: 'character', title: 'ミナ（主人公）', status: '完了',
-          dueDate: '', thumbDataUrl: '', publicNote: 'ボブ・黄色カーディガン', privateNote: '表情差分は後日',
-          updatedAt: new Date().toISOString(), logs: []
-        },
-        {
-          id: 'p-1', type: 'plot', title: '冬コミネタ：原稿と締め切りの攻防', status: '進行中',
-          dueDate: '', thumbDataUrl: '', publicNote: '4コマ構成案', privateNote: 'オチをもう1段強くする',
-          updatedAt: new Date().toISOString(), logs: []
-        }
-      ],
+      items: [],
       productionLogs: []
     };
 
@@ -405,6 +447,12 @@
     let activeTab = 'calendar';
     let selectedDate = todayStr(0);
     let pendingThumbDataUrl = '';
+    const currentYear = String(new Date().getFullYear());
+    let compareYearA = String(new Date().getFullYear() - 1);
+    let compareYearB = currentYear;
+    let quarterYear = currentYear;
+    let deleteTargetYear = currentYear;
+    let exportTargetYear = currentYear;
 
     function normalizeCategory(cat) {
       if (cat === 'diary' || cat === 'idea') return 'plot';
@@ -425,6 +473,7 @@
           ? parsed.items.map(i => ({
               ...i,
               type: normalizeType(i.type),
+              sourceProdLogId: i.sourceProdLogId || '',
               logs: Array.isArray(i.logs) ? i.logs : []
             }))
           : [],
@@ -443,8 +492,7 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY)
-          || LEGACY_KEYS.map(k => localStorage.getItem(k)).find(Boolean);
+        const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return structuredClone(seedData);
         return normalizeState(JSON.parse(raw));
       } catch {
@@ -473,6 +521,23 @@
       return Math.floor((Date.now() - t) / (1000 * 60 * 60 * 24));
     }
 
+    function getAvailableYears() {
+      const set = new Set([currentYear, String(Number(currentYear) - 1)]);
+      state.productionLogs.forEach(l => {
+        const y = String(l.date || '').slice(0, 4);
+        if (/^\d{4}$/.test(y)) set.add(y);
+      });
+      return Array.from(set).sort((a, b) => Number(b) - Number(a));
+    }
+
+    function summarizeYear(year) {
+      const logs = state.productionLogs.filter(l => String(l.date || '').startsWith(year + '-'));
+      const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+      const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+      const works = logs.filter(l => l.completedWork).length;
+      return { minutes, hours: Number((minutes / 60).toFixed(1)), inkPages, works, count: logs.length };
+    }
+
     function renderTabs() {
       document.querySelectorAll('#mainTabs button').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === activeTab);
@@ -483,16 +548,11 @@
       const stale = state.items.filter(i => i.status !== '完了' && daysSince(i.updatedAt) >= 7).length;
       const weekAgoStr = todayStr(-7);
 
-      const itemLogMinutes = state.items
-        .flatMap(i => i.logs || [])
-        .filter(l => String(l.date || '') >= weekAgoStr)
-        .reduce((sum, l) => sum + Number(l.minutes || 0), 0);
-
       const prodLogMinutes = state.productionLogs
         .filter(l => String(l.date || '') >= weekAgoStr)
         .reduce((sum, l) => sum + Number(l.minutes || 0), 0);
 
-      const weekHours = ((itemLogMinutes + prodLogMinutes) / 60).toFixed(1);
+      const weekHours = (prodLogMinutes / 60).toFixed(1);
 
       document.getElementById('kpiPills').innerHTML = `
         <div class="kpi-pill">直近7日の作業 <strong>${weekHours}h</strong></div>
@@ -500,32 +560,40 @@
       `;
     }
 
-    function createCompletedWorkItem({ category, title, date, note }) {
-      const cat = CATEGORIES.find(c => c.key === category) || CATEGORIES[1];
+    function syncCompletedWorkItem({ sourceProdLogId, category, title, date, note, enabled }) {
+      const existingBySource = state.items.find(i => i.sourceProdLogId === sourceProdLogId);
       const cleanTitle = (title || '').trim();
-      if (!cleanTitle) return;
 
-      const existing = state.items.find(i => i.type === cat.tabType && i.title === cleanTitle);
-      if (existing) {
-        existing.status = '完了';
-        existing.updatedAt = new Date().toISOString();
-        if (note) {
-          existing.publicNote = existing.publicNote ? `${existing.publicNote} / ${note}` : note;
+      if (!enabled || !cleanTitle) {
+        if (existingBySource) {
+          state.items = state.items.filter(i => i.id !== existingBySource.id);
         }
-      } else {
-        state.items.unshift({
-          id: 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-          type: cat.tabType,
-          title: cleanTitle,
-          status: '完了',
-          dueDate: '',
-          thumbDataUrl: '',
-          publicNote: note ? `${date} 完成（${note}）` : `${date} 完成`,
-          privateNote: '',
-          updatedAt: new Date().toISOString(),
-          logs: []
-        });
+        return;
       }
+
+      const cat = CATEGORIES.find(c => c.key === category) || CATEGORIES[1];
+      if (existingBySource) {
+        existingBySource.type = cat.tabType;
+        existingBySource.title = cleanTitle;
+        existingBySource.status = '完了';
+        existingBySource.updatedAt = new Date().toISOString();
+        existingBySource.publicNote = note ? `${date} 完成（${note}）` : `${date} 完成`;
+        return;
+      }
+
+      state.items.unshift({
+        id: 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        type: cat.tabType,
+        title: cleanTitle,
+        status: '完了',
+        dueDate: '',
+        thumbDataUrl: '',
+        publicNote: note ? `${date} 完成（${note}）` : `${date} 完成`,
+        privateNote: '',
+        sourceProdLogId,
+        updatedAt: new Date().toISOString(),
+        logs: []
+      });
     }
 
     function openLogEdit(logId) {
@@ -576,8 +644,268 @@
       if (!log) return;
       const label = `${log.date} / ${CATEGORIES.find(c => c.key === log.category)?.label || log.category} / ${log.stage} (${log.pages}p)`;
       if (!confirm(`この制作ログを削除しますか？\n${label}`)) return;
+
       state.productionLogs = state.productionLogs.filter(l => l.id !== logId);
+      state.items = state.items.filter(i => i.sourceProdLogId !== logId);
+      state.items.forEach(item => {
+        item.logs = (item.logs || []).filter(l => l.linkedProdLogId !== logId);
+      });
       saveState();
+    }
+
+    // Canvas用：テキストを最大幅で切り詰め
+    function truncateText(ctx, text, maxWidth) {
+      const str = String(text || '');
+      if (ctx.measureText(str).width <= maxWidth) return str;
+      let out = str;
+      while (out.length > 0 && ctx.measureText(out + '…').width > maxWidth) {
+        out = out.slice(0, -1);
+      }
+      return out + '…';
+    }
+
+    function downloadCanvasPng(canvas, filename) {
+      const a = document.createElement('a');
+      a.download = filename;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    }
+
+    // ① 制作ログの一覧表画像をPNG出力
+    function exportLogsTablePng(targetYear) {
+      const isAll = targetYear === 'all';
+      const rows = state.productionLogs
+        .filter(l => isAll || String(l.date || '').startsWith(targetYear + '-'))
+        .slice()
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+      const title = isAll ? '制作ログ一覧（全期間）' : `制作ログ一覧（${targetYear}年）`;
+      const rowH = 40;
+      const headerH = 110;
+      const footerH = 48;
+      const width = 1280;
+      const height = Math.max(280, headerH + (Math.max(1, rows.length) + 1) * rowH + footerH);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#f6f7f9';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(28, 24, width - 56, height - 48);
+      ctx.strokeStyle = '#dfe4ec';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(28, 24, width - 56, height - 48);
+
+      const totalMin = rows.reduce((s, l) => s + Number(l.minutes || 0), 0);
+      const totalPages = rows.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 28px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(title, 56, 72);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(`件数: ${rows.length}件  /  合計時間: ${(totalMin / 60).toFixed(1)}h  /  ペン入れ合計: ${totalPages}p  /  出力日: ${todayStr(0)}`, 56, 100);
+
+      const cols = [
+        { label: '日付', x: 56, w: 140 },
+        { label: 'カテゴリ', x: 196, w: 130 },
+        { label: '工程', x: 326, w: 130 },
+        { label: 'ページ', x: 456, w: 100 },
+        { label: '時間', x: 556, w: 100 },
+        { label: 'メモ / 完成作品', x: 656, w: 560 }
+      ];
+
+      let y = headerH + 20;
+      ctx.fillStyle = '#eff6ff';
+      ctx.fillRect(48, y, width - 96, rowH);
+      ctx.fillStyle = '#1e3a8a';
+      ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      cols.forEach(c => ctx.fillText(c.label, c.x, y + 26));
+      y += rowH;
+
+      ctx.font = '15px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      if (!rows.length) {
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('該当期間の制作ログはありません。', 56, y + 26);
+      } else {
+        rows.forEach((l, idx) => {
+          if (idx % 2 === 1) {
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(48, y, width - 96, rowH);
+          }
+          ctx.strokeStyle = '#eef2f6';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(48, y + rowH);
+          ctx.lineTo(width - 48, y + rowH);
+          ctx.stroke();
+
+          const catLabel = CATEGORIES.find(c => c.key === l.category)?.label || l.category;
+          const noteText = [
+            l.completedWork ? `[完成作品: ${l.workTitle || ''}]` : '',
+            l.note || ''
+          ].filter(Boolean).join(' ');
+
+          ctx.fillStyle = '#18202a';
+          ctx.fillText(l.date || '', cols[0].x, y + 26);
+          ctx.fillText(catLabel, cols[1].x, y + 26);
+          ctx.fillText(l.stage || '', cols[2].x, y + 26);
+          ctx.fillText(`${Number(l.pages || 0)}p`, cols[3].x, y + 26);
+          ctx.fillText(`${Number(l.minutes || 0)}分`, cols[4].x, y + 26);
+          ctx.fillStyle = '#334155';
+          ctx.fillText(truncateText(ctx, noteText || '-', cols[5].w - 12), cols[5].x, y + 26);
+          y += rowH;
+        });
+      }
+
+      const suffix = isAll ? 'all' : targetYear;
+      downloadCanvasPng(canvas, `production-logs-${suffix}-${todayStr(0)}.png`);
+    }
+
+    // ② 実績まとめレポート画像をPNG出力
+    function exportReportSummaryPng(targetYear) {
+      const yearLabel = targetYear === 'all' ? currentYear : targetYear;
+      const now = new Date();
+      const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const weekAgo = todayStr(-7);
+
+      const yearSum = summarizeYear(yearLabel);
+      const monthPages = state.productionLogs
+        .filter(l => l.stage === 'ペン入れ' && String(l.date || '').startsWith(monthPrefix))
+        .reduce((s, l) => s + Number(l.pages || 0), 0);
+
+      const weekLogs = state.productionLogs.filter(l => String(l.date || '') >= weekAgo);
+      const weekPlot = weekLogs.filter(l => l.stage === 'ネーム').reduce((s, l) => s + Number(l.pages || 0), 0);
+      const weekRough = weekLogs.filter(l => l.stage === '下書き').reduce((s, l) => s + Number(l.pages || 0), 0);
+      const weekInk = weekLogs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+      const weekWorks = weekLogs.filter(l => l.completedWork).length;
+
+      const years = getAvailableYears().slice().sort((a, b) => Number(a) - Number(b));
+      const yearRows = years.map(y => ({ y, ...summarizeYear(y) }));
+      const maxYearMin = Math.max(1, ...yearRows.map(r => r.minutes));
+
+      const quarters = [
+        { label: 'Q1 (1-3月)', months: ['01', '02', '03'] },
+        { label: 'Q2 (4-6月)', months: ['04', '05', '06'] },
+        { label: 'Q3 (7-9月)', months: ['07', '08', '09'] },
+        { label: 'Q4 (10-12月)', months: ['10', '11', '12'] }
+      ].map(q => {
+        const logs = state.productionLogs.filter(l => {
+          const d = String(l.date || '');
+          return d.startsWith(yearLabel + '-') && q.months.includes(d.slice(5, 7));
+        });
+        const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+        const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+        return { label: q.label, minutes, inkPages };
+      });
+      const maxQMin = Math.max(1, ...quarters.map(q => q.minutes));
+
+      const width = 1200;
+      const height = Math.max(760, 420 + yearRows.length * 46 + 180);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#f6f7f9';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(32, 32, width - 64, height - 64);
+      ctx.strokeStyle = '#dfe4ec';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(32, 32, width - 64, height - 64);
+
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 34px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(`制作実績レポート（${yearLabel}年）`, 64, 92);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(`出力日: ${todayStr(0)}`, 64, 122);
+
+      // KPIカード
+      const cards = [
+        { label: `${yearLabel}年 作業時間`, val: `${yearSum.hours.toFixed(1)}h` },
+        { label: `${yearLabel}年 ペン入れ`, val: `${yearSum.inkPages}p` },
+        { label: `${yearLabel}年 完成作品`, val: `${yearSum.works}作品` },
+        { label: '今月 ペン入れ', val: `${monthPages}p` }
+      ];
+      cards.forEach((c, idx) => {
+        const cx = 64 + idx * 270;
+        ctx.fillStyle = '#fafbfd';
+        ctx.fillRect(cx, 148, 250, 96);
+        ctx.strokeStyle = '#dfe4ec';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx, 148, 250, 96);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '15px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(c.label, cx + 18, 180);
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 32px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(c.val, cx + 18, 224);
+      });
+
+      // 今週の制作
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(`今週の制作：ネーム ${weekPlot}p  /  下書き ${weekRough}p  /  ペン入れ ${weekInk}p  /  完成作品 ${weekWorks}作品`, 64, 294);
+
+      // 年ごとの作業時間棒グラフ
+      let y = 344;
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText('年ごとの作業時間', 64, y);
+      y += 24;
+
+      const barX = 160;
+      const barW = 740;
+      yearRows.forEach(r => {
+        ctx.fillStyle = '#334155';
+        ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(`${r.y}年`, 64, y + 20);
+
+        ctx.fillStyle = '#eef2f6';
+        ctx.fillRect(barX, y + 4, barW, 20);
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(barX, y + 4, Math.round((r.minutes / maxYearMin) * barW), 20);
+
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(`${(r.minutes / 60).toFixed(1)}h (${r.inkPages}p)`, barX + barW + 18, y + 20);
+        y += 40;
+      });
+
+      // 3ヶ月ごとの作業時間棒グラフ
+      y += 32;
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(`3ヶ月ごとの作業時間（${yearLabel}年）`, 64, y);
+      y += 24;
+
+      quarters.forEach(q => {
+        ctx.fillStyle = '#334155';
+        ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(q.label, 64, y + 20);
+
+        ctx.fillStyle = '#eef2f6';
+        ctx.fillRect(barX, y + 4, barW, 20);
+        ctx.fillStyle = '#7c3aed';
+        ctx.fillRect(barX, y + 4, Math.round((q.minutes / maxQMin) * barW), 20);
+
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(`${(q.minutes / 60).toFixed(1)}h (${q.inkPages}p)`, barX + barW + 18, y + 20);
+        y += 40;
+      });
+
+      downloadCanvasPng(canvas, `production-report-${yearLabel}-${todayStr(0)}.png`);
     }
 
     function renderCalendarTab() {
@@ -587,42 +915,41 @@
       const weekAgo = todayStr(-7);
 
       const yearDonePages = state.productionLogs
-        .filter(l => l.stage === 'ペン入れ' && l.date.startsWith(yearPrefix))
+        .filter(l => l.stage === 'ペン入れ' && String(l.date || '').startsWith(yearPrefix))
         .reduce((s, l) => s + Number(l.pages || 0), 0);
       const monthDonePages = state.productionLogs
-        .filter(l => l.stage === 'ペン入れ' && l.date.startsWith(monthPrefix))
+        .filter(l => l.stage === 'ペン入れ' && String(l.date || '').startsWith(monthPrefix))
         .reduce((s, l) => s + Number(l.pages || 0), 0);
 
-      const weekLogs = state.productionLogs.filter(l => l.date >= weekAgo);
+      const weekLogs = state.productionLogs.filter(l => String(l.date || '') >= weekAgo);
       const plotPages = weekLogs.filter(l => l.stage === 'ネーム').reduce((s, l) => s + Number(l.pages || 0), 0);
       const roughPages = weekLogs.filter(l => l.stage === '下書き').reduce((s, l) => s + Number(l.pages || 0), 0);
       const inkPages = weekLogs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
       const donePages = inkPages;
       const doneWorks = weekLogs.filter(l => l.completedWork).length;
 
-      const itemLogsByDate = new Map();
-      state.items.forEach(it => {
-        (it.logs || []).forEach(l => {
-          itemLogsByDate.set(l.date, (itemLogsByDate.get(l.date) || 0) + Number(l.minutes || 0));
-        });
-      });
-
       const days = [];
       for (let i = 104; i >= 0; i--) {
         const date = todayStr(-i);
-        const prodScore = state.productionLogs
+        const total = state.productionLogs
           .filter(l => l.date === date)
           .reduce((s, l) => s + Math.max(Number(l.pages || 0), Number(l.minutes || 0) > 0 ? 1 : 0) * Math.max(0.5, Number(l.minutes || 30) / 30), 0);
-        const itemScore = (itemLogsByDate.get(date) || 0) / 30;
-        const total = prodScore + itemScore;
         const level = total <= 0 ? 0 : total < 2 ? 1 : total < 4 ? 2 : total < 7 ? 3 : 4;
         days.push({ date, level });
       }
       const activeDaysCount = days.filter(d => d.level > 0).length;
 
+      const monthLabels = Array.from({ length: 15 }, (_, col) => {
+        const d = days[col * 7];
+        if (!d) return '';
+        const m = Number(d.date.slice(5, 7));
+        const prev = col > 0 ? Number(days[(col - 1) * 7].date.slice(5, 7)) : null;
+        return (col === 0 || m !== prev) ? `${m}月` : '';
+      });
+
       const catRowsHtml = CATEGORIES.map(cat => {
         const pages = state.productionLogs
-          .filter(l => l.stage === 'ペン入れ' && l.date.startsWith(monthPrefix) && l.category === cat.key)
+          .filter(l => l.stage === 'ペン入れ' && String(l.date || '').startsWith(monthPrefix) && l.category === cat.key)
           .reduce((s, l) => s + Number(l.pages || 0), 0);
         const segs = Array.from({ length: 16 }, (_, idx) =>
           `<span class="cat-seg ${idx < pages ? cat.cls : ''}"></span>`
@@ -667,8 +994,7 @@
                 <span class="muted">選択中 ${escapeHtml(selectedDate)}</span>
               </div>
               <div class="heatmap-months">
-                <span></span><span>9月</span><span></span><span></span><span>10月</span><span></span><span></span>
-                <span>11月</span><span></span><span></span><span>12月</span><span></span><span></span><span></span><span></span>
+                ${monthLabels.map(lbl => `<span>${lbl}</span>`).join('')}
               </div>
               <div class="heatmap-grid">
                 ${days.map(d => `
@@ -812,8 +1138,9 @@
           return;
         }
 
+        const logId = 'pl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
         state.productionLogs.push({
-          id: 'pl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          id: logId,
           date,
           category,
           stage,
@@ -824,9 +1151,14 @@
           workTitle
         });
 
-        if (completedWork) {
-          createCompletedWorkItem({ category, title: workTitle, date, note });
-        }
+        syncCompletedWorkItem({
+          sourceProdLogId: logId,
+          category,
+          title: workTitle,
+          date,
+          note,
+          enabled: completedWork
+        });
 
         selectedDate = date;
         saveState();
@@ -866,6 +1198,165 @@
       });
     }
 
+    // 一番下：年比較・3ヶ月ごと棒グラフ・画像保存・年度単位削除
+    function renderArchiveSection() {
+      const years = getAvailableYears();
+      if (!years.includes(compareYearA)) compareYearA = years[1] || years[0];
+      if (!years.includes(compareYearB)) compareYearB = years[0];
+      if (!years.includes(quarterYear)) quarterYear = years[0];
+      if (!years.includes(deleteTargetYear)) deleteTargetYear = years[0];
+      if (exportTargetYear !== 'all' && !years.includes(exportTargetYear)) exportTargetYear = years[0];
+
+      const sumA = summarizeYear(compareYearA);
+      const sumB = summarizeYear(compareYearB);
+      const diffHours = (sumB.minutes - sumA.minutes) / 60;
+      const diffPages = sumB.inkPages - sumA.inkPages;
+
+      const yearRows = years.slice().sort((a, b) => Number(a) - Number(b)).map(y => ({
+        label: `${y}年`,
+        minutes: summarizeYear(y).minutes,
+        inkPages: summarizeYear(y).inkPages
+      }));
+      const maxYearMin = Math.max(1, ...yearRows.map(r => r.minutes));
+
+      const quarters = [
+        { label: 'Q1 (1-3月)', months: ['01', '02', '03'] },
+        { label: 'Q2 (4-6月)', months: ['04', '05', '06'] },
+        { label: 'Q3 (7-9月)', months: ['07', '08', '09'] },
+        { label: 'Q4 (10-12月)', months: ['10', '11', '12'] }
+      ].map(q => {
+        const logs = state.productionLogs.filter(l => {
+          const d = String(l.date || '');
+          return d.startsWith(quarterYear + '-') && q.months.includes(d.slice(5, 7));
+        });
+        const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+        const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+        return { label: q.label, minutes, inkPages };
+      });
+      const maxQMin = Math.max(1, ...quarters.map(q => q.minutes));
+
+      const yearOpts = years.map(y => `<option value="${y}">${y}年</option>`).join('');
+
+      document.getElementById('archiveContainer').innerHTML = `
+        <div class="archive-head">
+          <div>
+            <h3 style="margin:0;">期間比較・年度管理</h3>
+            <div class="muted">全ログと連動。表やレポートのPNG保存、年ごとの比較、年度単位の削除ができます。</div>
+          </div>
+          <div class="archive-controls">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;">
+              <span>削除対象</span>
+              <select id="deleteYearSelect">${yearOpts}</select>
+            </label>
+            <button type="button" class="mini danger" id="btnDeleteYear">この年度のログを削除</button>
+          </div>
+        </div>
+
+        <div class="export-bar">
+          <strong style="font-size:13px;">画像で保存（PNG）</strong>
+          <select id="exportYearSelect" style="min-height:32px;padding:4px 8px;">
+            <option value="all">全期間</option>
+            ${yearOpts}
+          </select>
+          <button type="button" class="mini primary" id="btnExportLogsPng">ログ一覧を表画像で保存</button>
+          <button type="button" class="mini primary" id="btnExportReportPng">実績レポート画像で保存</button>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-box">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <select id="compareYearASelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+              <span class="muted">vs</span>
+              <select id="compareYearBSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+            </div>
+            <div class="muted" style="margin-top:6px;">作業時間差（${escapeHtml(compareYearB)} - ${escapeHtml(compareYearA)}）</div>
+            <strong>${diffHours >= 0 ? '+' : ''}${diffHours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ差：${diffPages >= 0 ? '+' : ''}${diffPages}p / 完成作品：${sumA.works} → ${sumB.works}</div>
+          </div>
+          <div class="compare-box">
+            <div class="muted">${escapeHtml(compareYearA)}年 合計</div>
+            <strong>${sumA.hours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ ${sumA.inkPages}p / ログ ${sumA.count}件</div>
+          </div>
+          <div class="compare-box">
+            <div class="muted">${escapeHtml(compareYearB)}年 合計</div>
+            <strong>${sumB.hours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ ${sumB.inkPages}p / ログ ${sumB.count}件</div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div>
+            <div style="font-weight:700;margin-bottom:8px;">年ごとの作業時間</div>
+            <div class="bar-chart">
+              ${yearRows.map(r => `
+                <div class="bar-row">
+                  <span>${escapeHtml(r.label)}</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:${Math.round((r.minutes / maxYearMin) * 100)}%;"></div></div>
+                  <span style="text-align:right;font-weight:700;">${(r.minutes / 60).toFixed(1)}h (${r.inkPages}p)</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+              <strong>3ヶ月ごとの作業時間</strong>
+              <select id="quarterYearSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+            </div>
+            <div class="bar-chart">
+              ${quarters.map(q => `
+                <div class="bar-row">
+                  <span>${escapeHtml(q.label)}</span>
+                  <div class="bar-track"><div class="bar-fill quarter" style="width:${Math.round((q.minutes / maxQMin) * 100)}%;"></div></div>
+                  <span style="text-align:right;font-weight:700;">${(q.minutes / 60).toFixed(1)}h (${q.inkPages}p)</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const selA = document.getElementById('compareYearASelect');
+      const selB = document.getElementById('compareYearBSelect');
+      const selQ = document.getElementById('quarterYearSelect');
+      const selDel = document.getElementById('deleteYearSelect');
+      const selExp = document.getElementById('exportYearSelect');
+
+      selA.value = compareYearA;
+      selB.value = compareYearB;
+      selQ.value = quarterYear;
+      selDel.value = deleteTargetYear;
+      selExp.value = exportTargetYear;
+
+      selA.onchange = () => { compareYearA = selA.value; renderArchiveSection(); };
+      selB.onchange = () => { compareYearB = selB.value; renderArchiveSection(); };
+      selQ.onchange = () => { quarterYear = selQ.value; renderArchiveSection(); };
+      selDel.onchange = () => { deleteTargetYear = selDel.value; };
+      selExp.onchange = () => { exportTargetYear = selExp.value; };
+
+      document.getElementById('btnExportLogsPng').onclick = () => exportLogsTablePng(selExp.value);
+      document.getElementById('btnExportReportPng').onclick = () => exportReportSummaryPng(selExp.value);
+
+      document.getElementById('btnDeleteYear').onclick = () => {
+        const y = selDel.value;
+        const targets = state.productionLogs.filter(l => String(l.date || '').startsWith(y + '-'));
+        if (!targets.length) {
+          alert(`${y}年の制作ログはありません。`);
+          return;
+        }
+        if (!confirm(`${y}年の制作ログ（${targets.length}件）をすべて削除しますか？\n関連する自動生成の完成作品も削除されます。`)) return;
+
+        const targetIds = new Set(targets.map(l => l.id));
+        state.productionLogs = state.productionLogs.filter(l => !targetIds.has(l.id));
+        state.items = state.items.filter(i => !targetIds.has(i.sourceProdLogId));
+        state.items.forEach(item => {
+          item.logs = (item.logs || []).filter(l => !targetIds.has(l.linkedProdLogId));
+        });
+        saveState();
+      };
+    }
+
     function render() {
       renderTabs();
       renderKpiPills();
@@ -874,6 +1365,7 @@
       } else {
         renderCalendarTab();
       }
+      renderArchiveSection();
     }
 
     document.querySelectorAll('#mainTabs button').forEach(btn => {
@@ -919,9 +1411,14 @@
         workTitle
       };
 
-      if (completedWork) {
-        createCompletedWorkItem({ category, title: workTitle, date, note });
-      }
+      syncCompletedWorkItem({
+        sourceProdLogId: id,
+        category,
+        title: workTitle,
+        date,
+        note,
+        enabled: completedWork
+      });
 
       selectedDate = date;
       logEditDialog.close();
@@ -964,6 +1461,7 @@
         thumbDataUrl: pendingThumbDataUrl || existing?.thumbDataUrl || '',
         publicNote: fd.get('publicNote') || '',
         privateNote: fd.get('privateNote') || '',
+        sourceProdLogId: existing?.sourceProdLogId || '',
         updatedAt: new Date().toISOString(),
         logs: existing?.logs || []
       };
@@ -1058,14 +1556,23 @@
       };
       detailBody.querySelector('#deleteItemBtn').onclick = () => {
         if (!confirm(`「${item.title}」を削除しますか？`)) return;
+        const linkedIds = (item.logs || []).map(l => l.linkedProdLogId).filter(Boolean);
         state.items = state.items.filter(i => i.id !== item.id);
+        if (linkedIds.length) {
+          state.productionLogs = state.productionLogs.filter(p => !linkedIds.includes(p.id));
+        }
         detailDialog.close();
         saveState();
       };
       detailBody.querySelectorAll('[data-del-item-log]').forEach(btn => {
         btn.addEventListener('click', () => {
           const lid = btn.dataset.delItemLog;
+          const targetLog = (item.logs || []).find(l => l.id === lid);
           item.logs = (item.logs || []).filter(l => l.id !== lid);
+          if (targetLog?.linkedProdLogId) {
+            state.productionLogs = state.productionLogs.filter(p => p.id !== targetLog.linkedProdLogId);
+            state.items = state.items.filter(i => i.sourceProdLogId !== targetLog.linkedProdLogId);
+          }
           item.updatedAt = new Date().toISOString();
           saveState();
           openDetail(item.id);
@@ -1082,10 +1589,7 @@
         ctx.fillText(item.title, 64, 176);
         ctx.fillStyle = '#334155'; ctx.font = '30px sans-serif';
         ctx.fillText(item.publicNote || '公開メモなし', 64, 260);
-        const a = document.createElement('a');
-        a.download = `${item.title}-share.png`;
-        a.href = canvas.toDataURL('image/png');
-        a.click();
+        downloadCanvasPng(canvas, `${item.title}-share.png`);
       };
 
       const itemStageSelect = detailBody.querySelector('#itemStageSelect');
@@ -1126,18 +1630,24 @@
           return;
         }
 
+        const prodLogId = 'pl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
         item.logs = item.logs || [];
-        item.logs.push({ id: 'log-' + Date.now(), date, stage, minutes, note, completedWork });
+        item.logs.push({
+          id: 'log-' + Date.now(),
+          date,
+          stage,
+          minutes,
+          note,
+          completedWork,
+          linkedProdLogId: prodLogId
+        });
         item.updatedAt = new Date().toISOString();
         if (completedWork) {
           item.status = '完了';
-          if (workTitle !== item.title) {
-            createCompletedWorkItem({ category: item.type, title: workTitle, date, note });
-          }
         }
 
         state.productionLogs.push({
-          id: 'pl-' + Date.now(),
+          id: prodLogId,
           date,
           category: item.type,
           stage,
