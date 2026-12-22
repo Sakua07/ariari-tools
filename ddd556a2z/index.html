@@ -202,27 +202,66 @@
       gap: 20px;
     }
     @media (max-width: 820px) { .charts-grid { grid-template-columns: 1fr; } }
-    .bar-chart { display: grid; gap: 10px; }
-    .bar-row {
-      display: grid;
-      grid-template-columns: 74px 1fr 94px;
-      gap: 10px;
-      align-items: center;
-      font-size: 13px;
+
+    /* 縦棒グラフ（画面表示用） */
+    .v-chart-wrap {
+      overflow-x: auto;
+      padding-bottom: 4px;
     }
-    .bar-track {
-      height: 18px;
-      border-radius: 999px;
-      background: #eef2f6;
+    .v-chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      min-height: 210px;
+      padding: 16px 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .v-col {
+      flex: 1 1 68px;
+      min-width: 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .v-val {
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.2;
+      color: var(--text);
+    }
+    .v-val span {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .v-track {
+      width: 100%;
+      max-width: 44px;
+      height: 130px;
+      display: flex;
+      align-items: flex-end;
+      background: #f1f5f9;
+      border-radius: 8px 8px 0 0;
       overflow: hidden;
     }
-    .bar-fill {
-      height: 100%;
-      border-radius: 999px;
+    .v-bar {
+      width: 100%;
       background: var(--accent);
-      transition: width 0.2s ease;
+      border-radius: 8px 8px 0 0;
+      transition: height 0.2s ease;
     }
-    .bar-fill.quarter { background: #7c3aed; }
+    .v-bar.quarter {
+      background: #7c3aed;
+    }
+    .v-label {
+      font-size: 12px;
+      text-align: center;
+      white-space: nowrap;
+      padding-top: 4px;
+    }
 
     .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
     .item-card {
@@ -420,10 +459,10 @@
     };
 
     const CATEGORIES = [
-      { key: 'plot', label: 'ネーム', tabType: 'plot', cls: 'on-plot' },
-      { key: 'manga', label: '漫画', tabType: 'manga', cls: 'on-manga' },
-      { key: 'illustration', label: 'イラスト', tabType: 'illustration', cls: 'on-illustration' },
-      { key: 'character', label: 'キャラ', tabType: 'character', cls: 'on-character' }
+      { key: 'plot', label: 'ネーム', tabType: 'plot', cls: 'on-plot', color: '#eab308' },
+      { key: 'manga', label: '漫画', tabType: 'manga', cls: 'on-manga', color: '#65a30d' },
+      { key: 'illustration', label: 'イラスト', tabType: 'illustration', cls: 'on-illustration', color: '#2563eb' },
+      { key: 'character', label: 'キャラ', tabType: 'character', cls: 'on-character', color: '#9333ea' }
     ];
 
     const STAGES = ['ネーム', '下書き', 'ペン入れ', '完成'];
@@ -448,8 +487,8 @@
     let selectedDate = todayStr(0);
     let pendingThumbDataUrl = '';
     const currentYear = String(new Date().getFullYear());
-    let compareYearA = String(new Date().getFullYear() - 1);
-    let compareYearB = currentYear;
+    let rangeYearFrom = String(new Date().getFullYear() - 1);
+    let rangeYearTo = currentYear;
     let quarterYear = currentYear;
     let deleteTargetYear = currentYear;
     let exportTargetYear = currentYear;
@@ -530,12 +569,72 @@
       return Array.from(set).sort((a, b) => Number(b) - Number(a));
     }
 
+    function filterLogsByScope(scope) {
+      if (scope === 'all') return state.productionLogs;
+      if (scope === 'range') {
+        const startY = String(Math.min(Number(rangeYearFrom), Number(rangeYearTo)));
+        const endY = String(Math.max(Number(rangeYearFrom), Number(rangeYearTo)));
+        const targetYears = new Set(getRangeYears(startY, endY));
+        return state.productionLogs.filter(l => targetYears.has(String(l.date || '').slice(0, 4)));
+      }
+      return state.productionLogs.filter(l => String(l.date || '').startsWith(scope + '-'));
+    }
+
     function summarizeYear(year) {
-      const logs = state.productionLogs.filter(l => String(l.date || '').startsWith(year + '-'));
+      const logs = filterLogsByScope(year);
       const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
       const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
       const works = logs.filter(l => l.completedWork).length;
       return { minutes, hours: Number((minutes / 60).toFixed(1)), inkPages, works, count: logs.length };
+    }
+
+    function getRangeYears(fromYear, toYear) {
+      const years = getAvailableYears();
+      const a = Number(fromYear);
+      const b = Number(toYear);
+      const minY = Math.min(a, b);
+      const maxY = Math.max(a, b);
+      return years
+        .map(Number)
+        .filter(y => y >= minY && y <= maxY)
+        .sort((x, y) => x - y)
+        .map(String);
+    }
+
+    function summarizeRange(fromYear, toYear) {
+      const targetYears = new Set(getRangeYears(fromYear, toYear));
+      const logs = state.productionLogs.filter(l => targetYears.has(String(l.date || '').slice(0, 4)));
+      const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+      const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+      const works = logs.filter(l => l.completedWork).length;
+      return {
+        years: Array.from(targetYears),
+        minutes,
+        hours: Number((minutes / 60).toFixed(1)),
+        inkPages,
+        works,
+        count: logs.length
+      };
+    }
+
+    function summarizeCategoryBreakdown(scope) {
+      const logs = filterLogsByScope(scope);
+      const totalMinutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+      return CATEGORIES.map(cat => {
+        const catLogs = logs.filter(l => l.category === cat.key);
+        const minutes = catLogs.reduce((s, l) => s + Number(l.minutes || 0), 0);
+        const inkPages = catLogs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
+        const ratio = totalMinutes > 0 ? Math.round((minutes / totalMinutes) * 100) : 0;
+        return {
+          key: cat.key,
+          label: cat.label,
+          color: cat.color,
+          minutes,
+          hours: Number((minutes / 60).toFixed(1)),
+          inkPages,
+          ratio
+        };
+      });
     }
 
     function renderTabs() {
@@ -653,7 +752,6 @@
       saveState();
     }
 
-    // Canvas用：テキストを最大幅で切り詰め
     function truncateText(ctx, text, maxWidth) {
       const str = String(text || '');
       if (ctx.measureText(str).width <= maxWidth) return str;
@@ -671,15 +769,24 @@
       a.click();
     }
 
-    // ① 制作ログの一覧表画像をPNG出力
+    // ① 制作ログの一覧表画像をPNG出力（選択範囲〜にも対応）
     function exportLogsTablePng(targetYear) {
+      const startY = String(Math.min(Number(rangeYearFrom), Number(rangeYearTo)));
+      const endY = String(Math.max(Number(rangeYearFrom), Number(rangeYearTo)));
       const isAll = targetYear === 'all';
-      const rows = state.productionLogs
-        .filter(l => isAll || String(l.date || '').startsWith(targetYear + '-'))
+      const isRange = targetYear === 'range';
+
+      const rows = filterLogsByScope(targetYear)
         .slice()
         .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
-      const title = isAll ? '制作ログ一覧（全期間）' : `制作ログ一覧（${targetYear}年）`;
+      const periodLabel = isAll
+        ? '全期間'
+        : isRange
+          ? (startY === endY ? `${startY}年` : `${startY}〜${endY}年`)
+          : `${targetYear}年`;
+
+      const title = `制作ログ一覧（${periodLabel}）`;
       const rowH = 40;
       const headerH = 110;
       const footerH = 48;
@@ -763,18 +870,128 @@
         });
       }
 
-      const suffix = isAll ? 'all' : targetYear;
+      const suffix = isAll ? 'all' : isRange ? `${startY}-${endY}` : targetYear;
       downloadCanvasPng(canvas, `production-logs-${suffix}-${todayStr(0)}.png`);
     }
 
-    // ② 実績まとめレポート画像をPNG出力
+    // 縦棒グラフ描画ヘルパー（Canvas PNG用）
+    function drawVerticalBars(ctx, { title, x, y, width, height, items, color, dimColor }) {
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(title, x, y);
+
+      const chartTop = y + 44;
+      const chartBottom = y + height - 38;
+      const chartH = Math.max(80, chartBottom - chartTop);
+      const maxMin = Math.max(1, ...items.map(it => it.minutes));
+
+      ctx.strokeStyle = '#dfe4ec';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, chartBottom);
+      ctx.lineTo(x + width, chartBottom);
+      ctx.stroke();
+
+      const count = Math.max(1, items.length);
+      const slotW = width / count;
+      const barW = Math.min(64, Math.max(24, slotW * 0.55));
+
+      items.forEach((it, idx) => {
+        const cx = x + slotW * idx + slotW / 2;
+        const ratio = it.minutes / maxMin;
+        const barH = it.minutes > 0 ? Math.max(6, Math.round(ratio * chartH)) : 0;
+        const barX = cx - barW / 2;
+        const barY = chartBottom - barH;
+
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(barX, chartTop, barW, chartH);
+
+        if (barH > 0) {
+          ctx.fillStyle = (it.active === false && dimColor) ? dimColor : color;
+          ctx.fillRect(barX, barY, barW, barH);
+        }
+
+        const labelY = barH > 0 ? barY - 6 : chartBottom - 6;
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 14px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${(it.minutes / 60).toFixed(1)}h`, cx, labelY - 14);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '13px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(`${it.inkPages}p`, cx, labelY);
+
+        ctx.fillStyle = (it.active === false) ? '#94a3b8' : '#18202a';
+        ctx.font = (it.active === false ? '' : 'bold ') + '15px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(it.label, cx, chartBottom + 24);
+      });
+      ctx.textAlign = 'left';
+    }
+
+    // カテゴリ別内訳描画ヘルパー（Canvas PNG用）
+    function drawCategoryBreakdown(ctx, { title, x, y, width, breakdown }) {
+      ctx.fillStyle = '#18202a';
+      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.fillText(title, x, y);
+
+      const maxMin = Math.max(1, ...breakdown.map(b => b.minutes));
+      const labelW = 132;
+      const statW = 240;
+      const barX = x + labelW;
+      const barW = Math.max(180, width - labelW - statW - 24);
+      const rowH = 38;
+
+      let curY = y + 22;
+      breakdown.forEach(item => {
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(item.label, x, curY + 19);
+
+        ctx.fillStyle = '#eef2f6';
+        ctx.fillRect(barX, curY + 4, barW, 20);
+
+        const fillW = item.minutes > 0 ? Math.max(8, Math.round((item.minutes / maxMin) * barW)) : 0;
+        if (fillW > 0) {
+          ctx.fillStyle = item.color;
+          ctx.fillRect(barX, curY + 4, fillW, 20);
+        }
+
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 15px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(
+          `${item.inkPages}p / ${item.hours.toFixed(1)}h (${item.ratio}%)`,
+          barX + barW + 16,
+          curY + 20
+        );
+        curY += rowH;
+      });
+    }
+
+    // ② 実績まとめレポート画像をPNG出力（縦棒グラフ＋1〜3月表記＋カテゴリ別内訳）
     function exportReportSummaryPng(targetYear) {
-      const yearLabel = targetYear === 'all' ? currentYear : targetYear;
+      const startY = String(Math.min(Number(rangeYearFrom), Number(rangeYearTo)));
+      const endY = String(Math.max(Number(rangeYearFrom), Number(rangeYearTo)));
+      const isRange = targetYear === 'range';
+      const isAll = targetYear === 'all';
+      const yearLabel = isAll
+        ? '全期間'
+        : isRange
+          ? (startY === endY ? `${startY}年` : `${startY}〜${endY}年`)
+          : `${targetYear}年`;
+      const qYear = (isAll || isRange) ? quarterYear : targetYear;
+
       const now = new Date();
       const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       const weekAgo = todayStr(-7);
 
-      const yearSum = summarizeYear(yearLabel);
+      const allYearsDesc = getAvailableYears();
+      const summary = isAll
+        ? summarizeRange(allYearsDesc[allYearsDesc.length - 1], allYearsDesc[0])
+        : isRange
+          ? summarizeRange(startY, endY)
+          : summarizeYear(targetYear);
+
+      const breakdown = summarizeCategoryBreakdown(targetYear);
+
       const monthPages = state.productionLogs
         .filter(l => l.stage === 'ペン入れ' && String(l.date || '').startsWith(monthPrefix))
         .reduce((s, l) => s + Number(l.pages || 0), 0);
@@ -785,28 +1002,30 @@
       const weekInk = weekLogs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
       const weekWorks = weekLogs.filter(l => l.completedWork).length;
 
-      const years = getAvailableYears().slice().sort((a, b) => Number(a) - Number(b));
-      const yearRows = years.map(y => ({ y, ...summarizeYear(y) }));
-      const maxYearMin = Math.max(1, ...yearRows.map(r => r.minutes));
+      const years = allYearsDesc.slice().sort((a, b) => Number(a) - Number(b));
+      const yearItems = years.map(y => ({
+        label: `${y}年`,
+        ...summarizeYear(y),
+        active: !isRange || (Number(y) >= Number(startY) && Number(y) <= Number(endY))
+      }));
 
-      const quarters = [
-        { label: 'Q1 (1-3月)', months: ['01', '02', '03'] },
-        { label: 'Q2 (4-6月)', months: ['04', '05', '06'] },
-        { label: 'Q3 (7-9月)', months: ['07', '08', '09'] },
-        { label: 'Q4 (10-12月)', months: ['10', '11', '12'] }
+      const quarterItems = [
+        { label: '1〜3月', months: ['01', '02', '03'] },
+        { label: '4〜6月', months: ['04', '05', '06'] },
+        { label: '7〜9月', months: ['07', '08', '09'] },
+        { label: '10〜12月', months: ['10', '11', '12'] }
       ].map(q => {
         const logs = state.productionLogs.filter(l => {
           const d = String(l.date || '');
-          return d.startsWith(yearLabel + '-') && q.months.includes(d.slice(5, 7));
+          return d.startsWith(qYear + '-') && q.months.includes(d.slice(5, 7));
         });
         const minutes = logs.reduce((s, l) => s + Number(l.minutes || 0), 0);
         const inkPages = logs.filter(l => l.stage === 'ペン入れ').reduce((s, l) => s + Number(l.pages || 0), 0);
-        return { label: q.label, minutes, inkPages };
+        return { label: q.label, minutes, inkPages, active: true };
       });
-      const maxQMin = Math.max(1, ...quarters.map(q => q.minutes));
 
       const width = 1200;
-      const height = Math.max(760, 420 + yearRows.length * 46 + 180);
+      const height = 1080;
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
@@ -823,17 +1042,16 @@
 
       ctx.fillStyle = '#18202a';
       ctx.font = 'bold 34px "Hiragino Sans", "Noto Sans JP", sans-serif';
-      ctx.fillText(`制作実績レポート（${yearLabel}年）`, 64, 92);
+      ctx.fillText(`制作実績レポート（${yearLabel}）`, 64, 92);
 
       ctx.fillStyle = '#64748b';
       ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
       ctx.fillText(`出力日: ${todayStr(0)}`, 64, 122);
 
-      // KPIカード
       const cards = [
-        { label: `${yearLabel}年 作業時間`, val: `${yearSum.hours.toFixed(1)}h` },
-        { label: `${yearLabel}年 ペン入れ`, val: `${yearSum.inkPages}p` },
-        { label: `${yearLabel}年 完成作品`, val: `${yearSum.works}作品` },
+        { label: `${yearLabel} 作業時間`, val: `${summary.hours.toFixed(1)}h` },
+        { label: `${yearLabel} ペン入れ`, val: `${summary.inkPages}p` },
+        { label: `${yearLabel} 完成作品`, val: `${summary.works}作品` },
         { label: '今月 ペン入れ', val: `${monthPages}p` }
       ];
       cards.forEach((c, idx) => {
@@ -846,66 +1064,54 @@
 
         ctx.fillStyle = '#64748b';
         ctx.font = '15px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(c.label, cx + 18, 180);
+        ctx.fillText(truncateText(ctx, c.label, 214), cx + 18, 180);
         ctx.fillStyle = '#18202a';
         ctx.font = 'bold 32px "Hiragino Sans", "Noto Sans JP", sans-serif';
         ctx.fillText(c.val, cx + 18, 224);
       });
 
-      // 今週の制作
       ctx.fillStyle = '#18202a';
       ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
       ctx.fillText(`今週の制作：ネーム ${weekPlot}p  /  下書き ${weekRough}p  /  ペン入れ ${weekInk}p  /  完成作品 ${weekWorks}作品`, 64, 294);
 
-      // 年ごとの作業時間棒グラフ
-      let y = 344;
-      ctx.fillStyle = '#18202a';
-      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
-      ctx.fillText('年ごとの作業時間', 64, y);
-      y += 24;
-
-      const barX = 160;
-      const barW = 740;
-      yearRows.forEach(r => {
-        ctx.fillStyle = '#334155';
-        ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(`${r.y}年`, 64, y + 20);
-
-        ctx.fillStyle = '#eef2f6';
-        ctx.fillRect(barX, y + 4, barW, 20);
-        ctx.fillStyle = '#2563eb';
-        ctx.fillRect(barX, y + 4, Math.round((r.minutes / maxYearMin) * barW), 20);
-
-        ctx.fillStyle = '#18202a';
-        ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(`${(r.minutes / 60).toFixed(1)}h (${r.inkPages}p)`, barX + barW + 18, y + 20);
-        y += 40;
+      drawVerticalBars(ctx, {
+        title: '年ごとの作業時間',
+        x: 64,
+        y: 344,
+        width: 510,
+        height: 410,
+        items: yearItems,
+        color: '#2563eb',
+        dimColor: '#93c5fd'
       });
 
-      // 3ヶ月ごとの作業時間棒グラフ
-      y += 32;
-      ctx.fillStyle = '#18202a';
-      ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
-      ctx.fillText(`3ヶ月ごとの作業時間（${yearLabel}年）`, 64, y);
-      y += 24;
-
-      quarters.forEach(q => {
-        ctx.fillStyle = '#334155';
-        ctx.font = '16px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(q.label, 64, y + 20);
-
-        ctx.fillStyle = '#eef2f6';
-        ctx.fillRect(barX, y + 4, barW, 20);
-        ctx.fillStyle = '#7c3aed';
-        ctx.fillRect(barX, y + 4, Math.round((q.minutes / maxQMin) * barW), 20);
-
-        ctx.fillStyle = '#18202a';
-        ctx.font = 'bold 16px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(`${(q.minutes / 60).toFixed(1)}h (${q.inkPages}p)`, barX + barW + 18, y + 20);
-        y += 40;
+      drawVerticalBars(ctx, {
+        title: `3ヶ月ごとの作業時間（${qYear}年）`,
+        x: 626,
+        y: 344,
+        width: 510,
+        height: 410,
+        items: quarterItems,
+        color: '#7c3aed'
       });
 
-      downloadCanvasPng(canvas, `production-report-${yearLabel}-${todayStr(0)}.png`);
+      ctx.strokeStyle = '#eef2f6';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(64, 782);
+      ctx.lineTo(width - 64, 782);
+      ctx.stroke();
+
+      drawCategoryBreakdown(ctx, {
+        title: `カテゴリ別の内訳（${yearLabel}・時間比）`,
+        x: 64,
+        y: 822,
+        width: width - 128,
+        breakdown
+      });
+
+      const fileTag = isAll ? 'all' : isRange ? `${startY}-${endY}` : targetYear;
+      downloadCanvasPng(canvas, `production-report-${fileTag}-${todayStr(0)}.png`);
     }
 
     function renderCalendarTab() {
@@ -1198,32 +1404,36 @@
       });
     }
 
-    // 一番下：年比較・3ヶ月ごと棒グラフ・画像保存・年度単位削除
+    // 一番下：縦棒グラフ＋年数範囲（〜）指定＋画像保存＋年度単位削除
     function renderArchiveSection() {
       const years = getAvailableYears();
-      if (!years.includes(compareYearA)) compareYearA = years[1] || years[0];
-      if (!years.includes(compareYearB)) compareYearB = years[0];
-      if (!years.includes(quarterYear)) quarterYear = years[0];
-      if (!years.includes(deleteTargetYear)) deleteTargetYear = years[0];
-      if (exportTargetYear !== 'all' && !years.includes(exportTargetYear)) exportTargetYear = years[0];
+      if (!years.includes(rangeYearFrom)) rangeYearFrom = years[years.length - 1] || currentYear;
+      if (!years.includes(rangeYearTo)) rangeYearTo = years[0] || currentYear;
+      if (!years.includes(quarterYear)) quarterYear = currentYear;
+      if (!years.includes(deleteTargetYear)) deleteTargetYear = currentYear;
+      if (exportTargetYear !== 'all' && exportTargetYear !== 'range' && !years.includes(exportTargetYear)) {
+        exportTargetYear = years[0];
+      }
 
-      const sumA = summarizeYear(compareYearA);
-      const sumB = summarizeYear(compareYearB);
-      const diffHours = (sumB.minutes - sumA.minutes) / 60;
-      const diffPages = sumB.inkPages - sumA.inkPages;
+      const startY = String(Math.min(Number(rangeYearFrom), Number(rangeYearTo)));
+      const endY = String(Math.max(Number(rangeYearFrom), Number(rangeYearTo)));
+      const rangeLabel = startY === endY ? `${startY}年` : `${startY}〜${endY}年`;
+      const rangeSum = summarizeRange(startY, endY);
+      const spanCount = Math.max(1, Number(endY) - Number(startY) + 1);
 
       const yearRows = years.slice().sort((a, b) => Number(a) - Number(b)).map(y => ({
+        year: y,
         label: `${y}年`,
-        minutes: summarizeYear(y).minutes,
-        inkPages: summarizeYear(y).inkPages
+        ...summarizeYear(y),
+        inRange: Number(y) >= Number(startY) && Number(y) <= Number(endY)
       }));
       const maxYearMin = Math.max(1, ...yearRows.map(r => r.minutes));
 
       const quarters = [
-        { label: 'Q1 (1-3月)', months: ['01', '02', '03'] },
-        { label: 'Q2 (4-6月)', months: ['04', '05', '06'] },
-        { label: 'Q3 (7-9月)', months: ['07', '08', '09'] },
-        { label: 'Q4 (10-12月)', months: ['10', '11', '12'] }
+        { label: '1〜3月', months: ['01', '02', '03'] },
+        { label: '4〜6月', months: ['04', '05', '06'] },
+        { label: '7〜9月', months: ['07', '08', '09'] },
+        { label: '10〜12月', months: ['10', '11', '12'] }
       ].map(q => {
         const logs = state.productionLogs.filter(l => {
           const d = String(l.date || '');
@@ -1241,7 +1451,7 @@
         <div class="archive-head">
           <div>
             <h3 style="margin:0;">期間比較・年度管理</h3>
-            <div class="muted">全ログと連動。表やレポートのPNG保存、年ごとの比較、年度単位の削除ができます。</div>
+            <div class="muted">全ログと連動。複数年の合算や表・レポートのPNG保存、年度単位の削除ができます。</div>
           </div>
           <div class="archive-controls">
             <label style="display:flex;align-items:center;gap:6px;margin:0;">
@@ -1256,6 +1466,7 @@
           <strong style="font-size:13px;">画像で保存（PNG）</strong>
           <select id="exportYearSelect" style="min-height:32px;padding:4px 8px;">
             <option value="all">全期間</option>
+            <option value="range">選択範囲（${escapeHtml(rangeLabel)}）</option>
             ${yearOpts}
           </select>
           <button type="button" class="mini primary" id="btnExportLogsPng">ログ一覧を表画像で保存</button>
@@ -1265,77 +1476,93 @@
         <div class="compare-grid">
           <div class="compare-box">
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <select id="compareYearASelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
-              <span class="muted">vs</span>
-              <select id="compareYearBSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+              <select id="rangeYearFromSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+              <span class="muted">〜</span>
+              <select id="rangeYearToSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
             </div>
-            <div class="muted" style="margin-top:6px;">作業時間差（${escapeHtml(compareYearB)} - ${escapeHtml(compareYearA)}）</div>
-            <strong>${diffHours >= 0 ? '+' : ''}${diffHours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ差：${diffPages >= 0 ? '+' : ''}${diffPages}p / 完成作品：${sumA.works} → ${sumB.works}</div>
+            <div class="muted" style="margin-top:6px;">対象期間（${escapeHtml(rangeLabel)} / ${spanCount}年間）</div>
+            <strong>${rangeSum.hours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ ${rangeSum.inkPages}p / 完成作品 ${rangeSum.works}作品 / ログ ${rangeSum.count}件</div>
           </div>
           <div class="compare-box">
-            <div class="muted">${escapeHtml(compareYearA)}年 合計</div>
-            <strong>${sumA.hours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ ${sumA.inkPages}p / ログ ${sumA.count}件</div>
+            <div class="muted">${escapeHtml(startY)}年 合計</div>
+            <strong>${summarizeYear(startY).hours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ ${summarizeYear(startY).inkPages}p / ログ ${summarizeYear(startY).count}件</div>
           </div>
           <div class="compare-box">
-            <div class="muted">${escapeHtml(compareYearB)}年 合計</div>
-            <strong>${sumB.hours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ ${sumB.inkPages}p / ログ ${sumB.count}件</div>
+            <div class="muted">${escapeHtml(endY)}年 合計</div>
+            <strong>${summarizeYear(endY).hours.toFixed(1)}h</strong>
+            <div class="muted">ペン入れ ${summarizeYear(endY).inkPages}p / ログ ${summarizeYear(endY).count}件</div>
           </div>
         </div>
 
         <div class="charts-grid">
           <div>
-            <div style="font-weight:700;margin-bottom:8px;">年ごとの作業時間</div>
-            <div class="bar-chart">
-              ${yearRows.map(r => `
-                <div class="bar-row">
-                  <span>${escapeHtml(r.label)}</span>
-                  <div class="bar-track"><div class="bar-fill" style="width:${Math.round((r.minutes / maxYearMin) * 100)}%;"></div></div>
-                  <span style="text-align:right;font-weight:700;">${(r.minutes / 60).toFixed(1)}h (${r.inkPages}p)</span>
-                </div>
-              `).join('')}
+            <div style="font-weight:700;margin-bottom:4px;">年ごとの作業時間（選択範囲：${escapeHtml(rangeLabel)}）</div>
+            <div class="v-chart-wrap">
+              <div class="v-chart">
+                ${yearRows.map(r => {
+                  const pct = r.minutes > 0 ? Math.max(6, Math.round((r.minutes / maxYearMin) * 100)) : 0;
+                  return `
+                    <div class="v-col">
+                      <div class="v-val">${r.hours.toFixed(1)}h<span>${r.inkPages}p</span></div>
+                      <div class="v-track">
+                        <div class="v-bar" style="height:${pct}%;opacity:${r.inRange ? '1' : '0.4'};"></div>
+                      </div>
+                      <div class="v-label" style="${r.inRange ? 'font-weight:700;color:var(--accent);' : 'color:var(--muted);'}">${escapeHtml(r.label)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
             </div>
           </div>
 
           <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px;">
               <strong>3ヶ月ごとの作業時間</strong>
               <select id="quarterYearSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
             </div>
-            <div class="bar-chart">
-              ${quarters.map(q => `
-                <div class="bar-row">
-                  <span>${escapeHtml(q.label)}</span>
-                  <div class="bar-track"><div class="bar-fill quarter" style="width:${Math.round((q.minutes / maxQMin) * 100)}%;"></div></div>
-                  <span style="text-align:right;font-weight:700;">${(q.minutes / 60).toFixed(1)}h (${q.inkPages}p)</span>
-                </div>
-              `).join('')}
+            <div class="v-chart-wrap">
+              <div class="v-chart">
+                ${quarters.map(q => {
+                  const pct = q.minutes > 0 ? Math.max(6, Math.round((q.minutes / maxQMin) * 100)) : 0;
+                  return `
+                    <div class="v-col">
+                      <div class="v-val">${(q.minutes / 60).toFixed(1)}h<span>${q.inkPages}p</span></div>
+                      <div class="v-track">
+                        <div class="v-bar quarter" style="height:${pct}%;"></div>
+                      </div>
+                      <div class="v-label">${escapeHtml(q.label)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
             </div>
           </div>
         </div>
       `;
 
-      const selA = document.getElementById('compareYearASelect');
-      const selB = document.getElementById('compareYearBSelect');
+      const selFrom = document.getElementById('rangeYearFromSelect');
+      const selTo = document.getElementById('rangeYearToSelect');
       const selQ = document.getElementById('quarterYearSelect');
       const selDel = document.getElementById('deleteYearSelect');
       const selExp = document.getElementById('exportYearSelect');
 
-      selA.value = compareYearA;
-      selB.value = compareYearB;
+      selFrom.value = rangeYearFrom;
+      selTo.value = rangeYearTo;
       selQ.value = quarterYear;
       selDel.value = deleteTargetYear;
       selExp.value = exportTargetYear;
 
-      selA.onchange = () => { compareYearA = selA.value; renderArchiveSection(); };
-      selB.onchange = () => { compareYearB = selB.value; renderArchiveSection(); };
+      selFrom.onchange = () => { rangeYearFrom = selFrom.value; renderArchiveSection(); };
+      selTo.onchange = () => { rangeYearTo = selTo.value; renderArchiveSection(); };
       selQ.onchange = () => { quarterYear = selQ.value; renderArchiveSection(); };
       selDel.onchange = () => { deleteTargetYear = selDel.value; };
       selExp.onchange = () => { exportTargetYear = selExp.value; };
 
-      document.getElementById('btnExportLogsPng').onclick = () => exportLogsTablePng(selExp.value);
+      document.getElementById('btnExportLogsPng').onclick = () => {
+        exportLogsTablePng(selExp.value);
+      };
       document.getElementById('btnExportReportPng').onclick = () => exportReportSummaryPng(selExp.value);
 
       document.getElementById('btnDeleteYear').onclick = () => {
