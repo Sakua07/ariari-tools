@@ -15,6 +15,7 @@
       --accent-soft: #eff6ff;
       --ok: #15803d;
       --warn: #b45309;
+      --danger: #b91c1c;
       --heat-0: #eef2f6;
       --heat-1: #f3c6de;
       --heat-2: #d977b3;
@@ -59,6 +60,8 @@
     button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
     button.ghost { background: transparent; }
     button.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+    button.mini { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+    button.danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
     main { max-width: 1140px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
     .nav-row {
       display: flex;
@@ -159,6 +162,23 @@
     .cat-seg.on-illustration { background: #2563eb; }
     .cat-seg.on-character { background: #9333ea; }
 
+    .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .item-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+      background: #fff;
+    }
+    .item-thumb {
+      width: 100%;
+      height: 120px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #f1f5f9;
+    }
+
     dialog {
       width: min(720px, calc(100vw - 24px));
       border: 1px solid var(--border);
@@ -173,7 +193,17 @@
     @media (max-width: 640px) { .log-form-grid { grid-template-columns: 1fr; } }
     .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .log-list { display: grid; gap: 8px; }
-    .log-entry { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+    .log-entry {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .log-actions { display: flex; gap: 6px; flex-shrink: 0; }
     label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
     .check-row {
       display: flex;
@@ -210,6 +240,7 @@
     <section class="nav-row">
       <div class="tabs" id="mainTabs">
         <button class="active" data-tab="calendar">カレンダー・記録</button>
+        <button data-tab="items">登録作品</button>
       </div>
       <div class="kpi-pills" id="kpiPills"></div>
     </section>
@@ -261,13 +292,63 @@
     </form>
   </dialog>
 
+  <dialog id="logEditDialog">
+    <form method="dialog" class="dialog-body" id="logEditForm">
+      <h3 style="margin:0;">制作ログを編集</h3>
+      <input type="hidden" name="id" />
+      <div class="form-grid">
+        <label>日付
+          <input type="date" name="date" required />
+        </label>
+        <label>カテゴリ
+          <select name="category">
+            <option value="plot">ネーム</option>
+            <option value="manga">漫画</option>
+            <option value="illustration">イラスト</option>
+            <option value="character">キャラ</option>
+          </select>
+        </label>
+        <label>工程
+          <select name="stage" id="editLogStageSelect">
+            <option value="ネーム">ネーム</option>
+            <option value="下書き">下書き</option>
+            <option value="ペン入れ">ペン入れ</option>
+            <option value="完成">完成</option>
+          </select>
+        </label>
+        <label>ページ数
+          <input type="number" name="pages" min="0" required />
+        </label>
+        <label>作業時間（分）
+          <input type="number" name="minutes" min="0" />
+        </label>
+        <label>メモ
+          <input name="note" />
+        </label>
+      </div>
+      <div id="editLogCompleteWrap" hidden class="complete-box">
+        <label class="check-row">
+          <input type="checkbox" name="completedWork" id="editLogCompleteCheck" />
+          <span>この記録で1作品完成</span>
+        </label>
+        <label id="editLogWorkTitleWrap" hidden>完成した作品の題名
+          <input name="workTitle" id="editLogWorkTitleInput" />
+        </label>
+      </div>
+      <div class="row">
+        <button type="button" class="ghost" id="cancelLogEdit">キャンセル</button>
+        <button type="submit" class="primary">更新する</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="detailDialog">
     <div class="dialog-body" id="detailBody"></div>
   </dialog>
 
   <script>
-    const STORAGE_KEY = 'okbechi_dashboard_v3';
-    const LEGACY_KEYS = ['okbechi_dashboard_v2', 'okbechi_dashboard_v1'];
+    const STORAGE_KEY = 'okbechi_dashboard_v4';
+    const LEGACY_KEYS = ['okbechi_dashboard_v3', 'okbechi_dashboard_v2', 'okbechi_dashboard_v1'];
 
     const TYPE_LABELS = {
       plot: 'ネーム',
@@ -288,11 +369,15 @@
     function todayStr(offsetDays = 0) {
       const d = new Date();
       d.setDate(d.getDate() + offsetDays);
-      return d.toISOString().slice(0, 10);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
     }
 
+    // 初期ページ数はすべて0（実際の作業とズレないようにする）
     const seedData = {
-      version: 3,
+      version: 4,
       items: [
         {
           id: 'm-1', type: 'manga', title: '第1話 ネーム〜下書き', status: '進行中',
@@ -300,9 +385,7 @@
           publicNote: '全24ページ予定。日常コメディ導入。',
           privateNote: '4ページ目の背景パース要確認',
           updatedAt: new Date().toISOString(),
-          logs: [
-            { id: 'l1', date: todayStr(0), stage: 'ネーム', minutes: 90, note: '構成確定', completedWork: false }
-          ]
+          logs: []
         },
         {
           id: 'c-1', type: 'character', title: 'ミナ（主人公）', status: '完了',
@@ -315,15 +398,11 @@
           updatedAt: new Date().toISOString(), logs: []
         }
       ],
-      productionLogs: [
-        { id: 'pl1', date: todayStr(0), category: 'manga', stage: 'ペン入れ', pages: 2, minutes: 120, note: '連載分ペン入れ', completedWork: false },
-        { id: 'pl2', date: todayStr(-1), category: 'plot', stage: 'ネーム', pages: 2, minutes: 60, note: 'ネーム2p', completedWork: false },
-        { id: 'pl3', date: todayStr(-2), category: 'manga', stage: '下書き', pages: 2, minutes: 90, note: '下書き進行', completedWork: false },
-        { id: 'pl4', date: todayStr(-3), category: 'illustration', stage: '完成', pages: 1, minutes: 80, note: '告知イラスト', completedWork: true, workTitle: '告知イラスト1枚' }
-      ]
+      productionLogs: []
     };
 
     let state = loadState();
+    let activeTab = 'calendar';
     let selectedDate = todayStr(0);
     let pendingThumbDataUrl = '';
 
@@ -341,7 +420,7 @@
 
     function normalizeState(parsed) {
       return {
-        version: 3,
+        version: 4,
         items: Array.isArray(parsed?.items)
           ? parsed.items.map(i => ({
               ...i,
@@ -353,7 +432,10 @@
           ? parsed.productionLogs.map(l => ({
               ...l,
               category: normalizeCategory(l.category),
-              completedWork: Boolean(l.completedWork)
+              pages: Number(l.pages || 0),
+              minutes: Number(l.minutes || 0),
+              completedWork: Boolean(l.completedWork),
+              workTitle: l.workTitle || ''
             }))
           : []
       };
@@ -391,9 +473,15 @@
       return Math.floor((Date.now() - t) / (1000 * 60 * 60 * 24));
     }
 
+    function renderTabs() {
+      document.querySelectorAll('#mainTabs button').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === activeTab);
+      });
+    }
+
     function renderKpiPills() {
       const stale = state.items.filter(i => i.status !== '完了' && daysSince(i.updatedAt) >= 7).length;
-      const weekAgoStr = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const weekAgoStr = todayStr(-7);
 
       const itemLogMinutes = state.items
         .flatMap(i => i.logs || [])
@@ -440,13 +528,64 @@
       }
     }
 
+    function openLogEdit(logId) {
+      const log = state.productionLogs.find(l => l.id === logId);
+      if (!log) return;
+
+      const form = document.getElementById('logEditForm');
+      form.reset();
+      form.elements.id.value = log.id;
+      form.elements.date.value = log.date;
+      form.elements.category.value = log.category;
+      form.elements.stage.value = log.stage;
+      form.elements.pages.value = Number(log.pages || 0);
+      form.elements.minutes.value = Number(log.minutes || 0);
+      form.elements.note.value = log.note || '';
+
+      const stageSelect = document.getElementById('editLogStageSelect');
+      const completeWrap = document.getElementById('editLogCompleteWrap');
+      const completeCheck = document.getElementById('editLogCompleteCheck');
+      const workTitleWrap = document.getElementById('editLogWorkTitleWrap');
+      const workTitleInput = document.getElementById('editLogWorkTitleInput');
+
+      completeCheck.checked = Boolean(log.completedWork);
+      workTitleInput.value = log.workTitle || '';
+
+      function syncEditCompleteUI() {
+        const isDone = stageSelect.value === '完成';
+        completeWrap.hidden = !isDone;
+        if (!isDone) {
+          completeCheck.checked = false;
+          workTitleWrap.hidden = true;
+        } else {
+          workTitleWrap.hidden = !completeCheck.checked;
+        }
+      }
+      stageSelect.onchange = syncEditCompleteUI;
+      completeCheck.onchange = () => {
+        workTitleWrap.hidden = !completeCheck.checked;
+        if (completeCheck.checked) workTitleInput.focus();
+      };
+      syncEditCompleteUI();
+
+      document.getElementById('logEditDialog').showModal();
+    }
+
+    function deleteProdLog(logId) {
+      const log = state.productionLogs.find(l => l.id === logId);
+      if (!log) return;
+      const label = `${log.date} / ${CATEGORIES.find(c => c.key === log.category)?.label || log.category} / ${log.stage} (${log.pages}p)`;
+      if (!confirm(`この制作ログを削除しますか？\n${label}`)) return;
+      state.productionLogs = state.productionLogs.filter(l => l.id !== logId);
+      saveState();
+    }
+
     function renderCalendarTab() {
       const now = new Date();
       const yearPrefix = String(now.getFullYear()) + '-';
-      const monthPrefix = now.toISOString().slice(0, 7);
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const weekAgo = todayStr(-7);
 
-      // 完成＝ペン入れの合計ページ数
       const yearDonePages = state.productionLogs
         .filter(l => l.stage === 'ペン入れ' && l.date.startsWith(yearPrefix))
         .reduce((s, l) => s + Number(l.pages || 0), 0);
@@ -461,7 +600,6 @@
       const donePages = inkPages;
       const doneWorks = weekLogs.filter(l => l.completedWork).length;
 
-      // ヒートマップ（直近15週＝105日）
       const itemLogsByDate = new Map();
       state.items.forEach(it => {
         (it.logs || []).forEach(l => {
@@ -474,7 +612,7 @@
         const date = todayStr(-i);
         const prodScore = state.productionLogs
           .filter(l => l.date === date)
-          .reduce((s, l) => s + Math.max(1, Number(l.pages || 0)) * (Number(l.minutes || 30) / 30), 0);
+          .reduce((s, l) => s + Math.max(Number(l.pages || 0), Number(l.minutes || 0) > 0 ? 1 : 0) * Math.max(0.5, Number(l.minutes || 30) / 30), 0);
         const itemScore = (itemLogsByDate.get(date) || 0) / 30;
         const total = prodScore + itemScore;
         const level = total <= 0 ? 0 : total < 2 ? 1 : total < 4 ? 2 : total < 7 ? 3 : 4;
@@ -482,7 +620,6 @@
       }
       const activeDaysCount = days.filter(d => d.level > 0).length;
 
-      // 今月の完成ページ（カテゴリ統一：ネーム / 漫画 / イラスト / キャラ）
       const catRowsHtml = CATEGORIES.map(cat => {
         const pages = state.productionLogs
           .filter(l => l.stage === 'ペン入れ' && l.date.startsWith(monthPrefix) && l.category === cat.key)
@@ -527,7 +664,7 @@
             <div>
               <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
                 <strong>制作ヒートマップ</strong>
-                <span class="muted">最終制作 ${escapeHtml(selectedDate)}</span>
+                <span class="muted">選択中 ${escapeHtml(selectedDate)}</span>
               </div>
               <div class="heatmap-months">
                 <span></span><span>9月</span><span></span><span></span><span>10月</span><span></span><span></span>
@@ -570,7 +707,7 @@
                 </select>
               </label>
               <label>ページ数
-                <input type="number" name="pages" min="0" value="1" required />
+                <input type="number" name="pages" min="0" value="0" required />
               </label>
               <label>作業時間（分）
                 <input type="number" name="minutes" min="0" value="30" />
@@ -602,12 +739,18 @@
                 ? `<span class="badge ok">1作品完成：${escapeHtml(l.workTitle || '')}</span>` : '';
               return `
                 <div class="log-entry">
-                  <div class="meta">
-                    <strong>${escapeHtml(cat)}</strong> / ${escapeHtml(l.stage)} / <strong>${Number(l.pages)}p</strong>
-                    <span class="muted">（${Number(l.minutes || 0)}分）</span>
-                    ${workBadge}
+                  <div>
+                    <div class="meta">
+                      <strong>${escapeHtml(cat)}</strong> / ${escapeHtml(l.stage)} / <strong>${Number(l.pages)}p</strong>
+                      <span class="muted">（${Number(l.minutes || 0)}分）</span>
+                      ${workBadge}
+                    </div>
+                    ${l.note ? `<div class="muted" style="margin-top:4px;">${escapeHtml(l.note)}</div>` : ''}
                   </div>
-                  ${l.note ? `<div class="muted" style="margin-top:4px;">${escapeHtml(l.note)}</div>` : ''}
+                  <div class="log-actions">
+                    <button type="button" class="mini" data-edit-log="${l.id}">編集</button>
+                    <button type="button" class="mini danger" data-del-log="${l.id}">削除</button>
+                  </div>
                 </div>
               `;
             }).join('') || '<div class="muted">選択した日のログはありません。</div>'}
@@ -620,6 +763,13 @@
           selectedDate = btn.dataset.date;
           renderCalendarTab();
         });
+      });
+
+      document.querySelectorAll('[data-edit-log]').forEach(btn => {
+        btn.addEventListener('click', () => openLogEdit(btn.dataset.editLog));
+      });
+      document.querySelectorAll('[data-del-log]').forEach(btn => {
+        btn.addEventListener('click', () => deleteProdLog(btn.dataset.delLog));
       });
 
       const stageSelect = document.getElementById('prodStageSelect');
@@ -663,7 +813,7 @@
         }
 
         state.productionLogs.push({
-          id: 'pl-' + Date.now(),
+          id: 'pl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
           date,
           category,
           stage,
@@ -683,12 +833,102 @@
       });
     }
 
-    function render() {
-      renderKpiPills();
-      renderCalendarTab();
+    function renderItemsTab() {
+      const container = document.getElementById('viewContainer');
+      if (!state.items.length) {
+        container.innerHTML = '<section class="card"><div class="muted">登録された作品はありません。</div></section>';
+        return;
+      }
+
+      container.innerHTML = `
+        <section class="card">
+          <div class="item-grid">
+            ${state.items.map(item => `
+              <div class="item-card">
+                ${item.thumbDataUrl ? `<img class="item-thumb" src="${item.thumbDataUrl}" alt="" />` : ''}
+                <div class="meta">
+                  <span class="badge">${TYPE_LABELS[item.type] || item.type}</span>
+                  <span class="badge ${item.status === '完了' ? 'ok' : ''}">${escapeHtml(item.status)}</span>
+                </div>
+                <strong>${escapeHtml(item.title)}</strong>
+                <div class="muted">累計 ${totalItemMinutes(item)} 分 / ログ ${(item.logs || []).length}件</div>
+                <div class="row" style="justify-content:flex-start;">
+                  <button type="button" class="mini" data-open-item="${item.id}">詳細・編集</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+
+      container.querySelectorAll('[data-open-item]').forEach(btn => {
+        btn.addEventListener('click', () => openDetail(btn.dataset.openItem));
+      });
     }
 
-    // 新規・編集
+    function render() {
+      renderTabs();
+      renderKpiPills();
+      if (activeTab === 'items') {
+        renderItemsTab();
+      } else {
+        renderCalendarTab();
+      }
+    }
+
+    document.querySelectorAll('#mainTabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        render();
+      });
+    });
+
+    // 制作ログ編集保存
+    const logEditDialog = document.getElementById('logEditDialog');
+    const logEditForm = document.getElementById('logEditForm');
+    document.getElementById('cancelLogEdit').addEventListener('click', () => logEditDialog.close());
+    logEditForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(logEditForm);
+      const id = fd.get('id');
+      const idx = state.productionLogs.findIndex(l => l.id === id);
+      if (idx === -1) return;
+
+      const stage = fd.get('stage');
+      const completedWork = stage === '完成' && Boolean(fd.get('completedWork'));
+      const workTitle = completedWork ? (fd.get('workTitle') || '').trim() : '';
+
+      if (completedWork && !workTitle) {
+        alert('1作品完成にする場合は題名を入力してください。');
+        return;
+      }
+
+      const date = fd.get('date');
+      const category = fd.get('category');
+      const note = (fd.get('note') || '').trim();
+
+      state.productionLogs[idx] = {
+        ...state.productionLogs[idx],
+        date,
+        category,
+        stage,
+        pages: Number(fd.get('pages') || 0),
+        minutes: Number(fd.get('minutes') || 0),
+        note,
+        completedWork,
+        workTitle
+      };
+
+      if (completedWork) {
+        createCompletedWorkItem({ category, title: workTitle, date, note });
+      }
+
+      selectedDate = date;
+      logEditDialog.close();
+      saveState();
+    });
+
+    // 新規・編集（作品）
     const itemDialog = document.getElementById('itemDialog');
     const itemForm = document.getElementById('itemForm');
     document.getElementById('btnNewItem').addEventListener('click', () => {
@@ -732,7 +972,7 @@
       saveState();
     });
 
-    // 詳細・ログ追加
+    // 詳細・作品ログ追加・削除
     const detailDialog = document.getElementById('detailDialog');
     const detailBody = document.getElementById('detailBody');
     function openDetail(id) {
@@ -755,7 +995,7 @@
         <div class="row" style="justify-content:flex-start;">
           <button id="editItemBtn">編集</button>
           <button id="shareCardBtn" class="primary">共有用カード画像を作成</button>
-          <button id="deleteItemBtn" class="ghost" style="color:#b91c1c;">削除</button>
+          <button id="deleteItemBtn" class="danger">削除</button>
         </div>
         <hr style="border:0;border-top:1px solid var(--border);width:100%;margin:4px 0;" />
         <form id="itemLogForm" style="display:grid;gap:10px;">
@@ -788,9 +1028,14 @@
         <div class="log-list">
           ${logs.map(l => `
             <div class="log-entry">
-              <strong>${escapeHtml(l.date)}</strong> / ${escapeHtml(l.stage)} / ${Number(l.minutes)}分
-              ${l.completedWork ? `<span class="badge ok" style="margin-left:6px;">1作品完成</span>` : ''}
-              ${l.note ? `<div class="muted">${escapeHtml(l.note)}</div>` : ''}
+              <div>
+                <strong>${escapeHtml(l.date)}</strong> / ${escapeHtml(l.stage)} / ${Number(l.minutes)}分
+                ${l.completedWork ? `<span class="badge ok" style="margin-left:6px;">1作品完成</span>` : ''}
+                ${l.note ? `<div class="muted">${escapeHtml(l.note)}</div>` : ''}
+              </div>
+              <div class="log-actions">
+                <button type="button" class="mini danger" data-del-item-log="${l.id}">削除</button>
+              </div>
             </div>
           `).join('') || '<div class="muted">作業ログはまだありません。</div>'}
         </div>
@@ -812,10 +1057,20 @@
         itemDialog.showModal();
       };
       detailBody.querySelector('#deleteItemBtn').onclick = () => {
+        if (!confirm(`「${item.title}」を削除しますか？`)) return;
         state.items = state.items.filter(i => i.id !== item.id);
         detailDialog.close();
         saveState();
       };
+      detailBody.querySelectorAll('[data-del-item-log]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const lid = btn.dataset.delItemLog;
+          item.logs = (item.logs || []).filter(l => l.id !== lid);
+          item.updatedAt = new Date().toISOString();
+          saveState();
+          openDetail(item.id);
+        });
+      });
       detailBody.querySelector('#shareCardBtn').onclick = () => {
         const canvas = document.createElement('canvas');
         canvas.width = 1200; canvas.height = 630;
@@ -928,4 +1183,3 @@
   </script>
 </body>
 </html>
-
