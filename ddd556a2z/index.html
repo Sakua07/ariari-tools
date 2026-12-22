@@ -162,7 +162,7 @@
     .cat-seg.on-illustration { background: #2563eb; }
     .cat-seg.on-character { background: #9333ea; }
 
-    /* 最下部：期間比較・年度管理 */
+    /* 登録作品タブ内：期間比較・年度管理 */
     .archive-section { display: grid; gap: 16px; }
     .archive-head {
       display: flex;
@@ -203,7 +203,7 @@
     }
     @media (max-width: 820px) { .charts-grid { grid-template-columns: 1fr; } }
 
-    /* 縦棒グラフ（画面表示用） */
+    /* 縦棒グラフ（画面表示用：36px基準で左詰め・隙間なく並べる） */
     .v-chart-wrap {
       overflow-x: auto;
       padding-bottom: 4px;
@@ -211,56 +211,63 @@
     .v-chart {
       display: flex;
       align-items: flex-end;
-      gap: 12px;
-      min-height: 210px;
-      padding: 16px 8px 0;
-      border-bottom: 1px solid var(--border);
+      justify-content: flex-start;
+      gap: 0;
+      min-height: 206px;
+      padding-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      background: #f1f5f9;
     }
     .v-col {
-      flex: 1 1 68px;
-      min-width: 64px;
+      flex: 0 0 36px;
+      width: 36px;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 6px;
+      align-items: stretch;
+      border-right: 1px solid rgba(255, 255, 255, 0.7);
     }
+    .v-col:last-child { border-right: 0; }
     .v-val {
-      font-size: 12px;
+      font-size: 10px;
       font-weight: 700;
       text-align: center;
-      line-height: 1.2;
+      line-height: 1.15;
       color: var(--text);
+      padding: 4px 1px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
     }
     .v-val span {
       display: block;
-      font-size: 11px;
+      font-size: 9px;
       font-weight: 500;
       color: var(--muted);
     }
     .v-track {
       width: 100%;
-      max-width: 44px;
-      height: 130px;
+      height: 126px;
       display: flex;
       align-items: flex-end;
       background: #f1f5f9;
-      border-radius: 8px 8px 0 0;
-      overflow: hidden;
     }
     .v-bar {
       width: 100%;
       background: var(--accent);
-      border-radius: 8px 8px 0 0;
       transition: height 0.2s ease;
     }
     .v-bar.quarter {
       background: #7c3aed;
     }
     .v-label {
-      font-size: 12px;
+      font-size: 10px;
       text-align: center;
       white-space: nowrap;
-      padding-top: 4px;
+      padding: 6px 1px;
+      background: #ffffff;
+      border-top: 1px solid var(--border);
     }
 
     .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
@@ -347,7 +354,6 @@
     </section>
 
     <section id="viewContainer"></section>
-    <section id="archiveContainer" class="card archive-section"></section>
   </main>
 
   <dialog id="itemDialog">
@@ -874,56 +880,78 @@
       downloadCanvasPng(canvas, `production-logs-${suffix}-${todayStr(0)}.png`);
     }
 
-    // 縦棒グラフ描画ヘルパー（Canvas PNG用）
+    // 縦棒グラフ描画ヘルパー（Canvas PNG用：36px基準で隙間なく詰める）
     function drawVerticalBars(ctx, { title, x, y, width, height, items, color, dimColor }) {
       ctx.fillStyle = '#18202a';
       ctx.font = 'bold 20px "Hiragino Sans", "Noto Sans JP", sans-serif';
       ctx.fillText(title, x, y);
 
-      const chartTop = y + 44;
-      const chartBottom = y + height - 38;
+      const boxTop = y + 20;
+      const labelRowH = 42;
+      const chartTop = boxTop + 52;
+      const chartBottom = y + height - labelRowH;
       const chartH = Math.max(80, chartBottom - chartTop);
       const maxMin = Math.max(1, ...items.map(it => it.minutes));
 
-      ctx.strokeStyle = '#dfe4ec';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x, chartBottom);
-      ctx.lineTo(x + width, chartBottom);
-      ctx.stroke();
-
       const count = Math.max(1, items.length);
-      const slotW = width / count;
-      const barW = Math.min(64, Math.max(24, slotW * 0.55));
+      const slotW = Math.min(36, width / count);
+      const totalW = slotW * count;
+
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(x, boxTop, totalW, height - 20);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, boxTop, totalW, 52);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, chartBottom, totalW, labelRowH);
 
       items.forEach((it, idx) => {
-        const cx = x + slotW * idx + slotW / 2;
+        const bx = x + slotW * idx;
         const ratio = it.minutes / maxMin;
         const barH = it.minutes > 0 ? Math.max(6, Math.round(ratio * chartH)) : 0;
-        const barX = cx - barW / 2;
         const barY = chartBottom - barH;
-
-        ctx.fillStyle = '#f1f5f9';
-        ctx.fillRect(barX, chartTop, barW, chartH);
 
         if (barH > 0) {
           ctx.fillStyle = (it.active === false && dimColor) ? dimColor : color;
-          ctx.fillRect(barX, barY, barW, barH);
+          ctx.fillRect(bx, barY, slotW, barH);
         }
 
-        const labelY = barH > 0 ? barY - 6 : chartBottom - 6;
-        ctx.fillStyle = '#18202a';
-        ctx.font = 'bold 14px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        if (idx > 0) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(bx, boxTop);
+          ctx.lineTo(bx, y + height);
+          ctx.stroke();
+        }
+
+        const cx = bx + slotW / 2;
         ctx.textAlign = 'center';
-        ctx.fillText(`${(it.minutes / 60).toFixed(1)}h`, cx, labelY - 14);
+
+        ctx.fillStyle = '#18202a';
+        ctx.font = 'bold 10px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(truncateText(ctx, `${(it.minutes / 60).toFixed(1)}h`, slotW - 4), cx, boxTop + 22);
+
         ctx.fillStyle = '#64748b';
-        ctx.font = '13px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(`${it.inkPages}p`, cx, labelY);
+        ctx.font = '9px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(truncateText(ctx, `${it.inkPages}p`, slotW - 4), cx, boxTop + 42);
 
         ctx.fillStyle = (it.active === false) ? '#94a3b8' : '#18202a';
-        ctx.font = (it.active === false ? '' : 'bold ') + '15px "Hiragino Sans", "Noto Sans JP", sans-serif';
-        ctx.fillText(it.label, cx, chartBottom + 24);
+        ctx.font = (it.active === false ? '' : 'bold ') + '10px "Hiragino Sans", "Noto Sans JP", sans-serif';
+        ctx.fillText(truncateText(ctx, it.label, slotW - 4), cx, chartBottom + 27);
       });
+
+      ctx.strokeStyle = '#dfe4ec';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, boxTop, totalW, height - 20);
+      ctx.beginPath();
+      ctx.moveTo(x, boxTop + 52);
+      ctx.lineTo(x + totalW, boxTop + 52);
+      ctx.moveTo(x, chartBottom);
+      ctx.lineTo(x + totalW, chartBottom);
+      ctx.stroke();
+
       ctx.textAlign = 'left';
     }
 
@@ -966,7 +994,7 @@
       });
     }
 
-    // ② 実績まとめレポート画像をPNG出力（縦棒グラフ＋1〜3月表記＋カテゴリ別内訳）
+    // ② 実績まとめレポート画像をPNG出力（縦棒グラフ＋1-3表記＋カテゴリ別内訳）
     function exportReportSummaryPng(targetYear) {
       const startY = String(Math.min(Number(rangeYearFrom), Number(rangeYearTo)));
       const endY = String(Math.max(Number(rangeYearFrom), Number(rangeYearTo)));
@@ -1010,10 +1038,10 @@
       }));
 
       const quarterItems = [
-        { label: '1〜3月', months: ['01', '02', '03'] },
-        { label: '4〜6月', months: ['04', '05', '06'] },
-        { label: '7〜9月', months: ['07', '08', '09'] },
-        { label: '10〜12月', months: ['10', '11', '12'] }
+        { label: '1-3', months: ['01', '02', '03'] },
+        { label: '4-6', months: ['04', '05', '06'] },
+        { label: '7-9', months: ['07', '08', '09'] },
+        { label: '10-12', months: ['10', '11', '12'] }
       ].map(q => {
         const logs = state.productionLogs.filter(l => {
           const d = String(l.date || '');
@@ -1371,41 +1399,7 @@
       });
     }
 
-    function renderItemsTab() {
-      const container = document.getElementById('viewContainer');
-      if (!state.items.length) {
-        container.innerHTML = '<section class="card"><div class="muted">登録された作品はありません。</div></section>';
-        return;
-      }
-
-      container.innerHTML = `
-        <section class="card">
-          <div class="item-grid">
-            ${state.items.map(item => `
-              <div class="item-card">
-                ${item.thumbDataUrl ? `<img class="item-thumb" src="${item.thumbDataUrl}" alt="" />` : ''}
-                <div class="meta">
-                  <span class="badge">${TYPE_LABELS[item.type] || item.type}</span>
-                  <span class="badge ${item.status === '完了' ? 'ok' : ''}">${escapeHtml(item.status)}</span>
-                </div>
-                <strong>${escapeHtml(item.title)}</strong>
-                <div class="muted">累計 ${totalItemMinutes(item)} 分 / ログ ${(item.logs || []).length}件</div>
-                <div class="row" style="justify-content:flex-start;">
-                  <button type="button" class="mini" data-open-item="${item.id}">詳細・編集</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        </section>
-      `;
-
-      container.querySelectorAll('[data-open-item]').forEach(btn => {
-        btn.addEventListener('click', () => openDetail(btn.dataset.openItem));
-      });
-    }
-
-    // 一番下：縦棒グラフ＋年数範囲（〜）指定＋画像保存＋年度単位削除
-    function renderArchiveSection() {
+    function buildArchiveSectionHtml() {
       const years = getAvailableYears();
       if (!years.includes(rangeYearFrom)) rangeYearFrom = years[years.length - 1] || currentYear;
       if (!years.includes(rangeYearTo)) rangeYearTo = years[0] || currentYear;
@@ -1430,10 +1424,10 @@
       const maxYearMin = Math.max(1, ...yearRows.map(r => r.minutes));
 
       const quarters = [
-        { label: '1〜3月', months: ['01', '02', '03'] },
-        { label: '4〜6月', months: ['04', '05', '06'] },
-        { label: '7〜9月', months: ['07', '08', '09'] },
-        { label: '10〜12月', months: ['10', '11', '12'] }
+        { label: '1-3', months: ['01', '02', '03'] },
+        { label: '4-6', months: ['04', '05', '06'] },
+        { label: '7-9', months: ['07', '08', '09'] },
+        { label: '10-12', months: ['10', '11', '12'] }
       ].map(q => {
         const logs = state.productionLogs.filter(l => {
           const d = String(l.date || '');
@@ -1447,106 +1441,111 @@
 
       const yearOpts = years.map(y => `<option value="${y}">${y}年</option>`).join('');
 
-      document.getElementById('archiveContainer').innerHTML = `
-        <div class="archive-head">
-          <div>
-            <h3 style="margin:0;">期間比較・年度管理</h3>
-            <div class="muted">全ログと連動。複数年の合算や表・レポートのPNG保存、年度単位の削除ができます。</div>
-          </div>
-          <div class="archive-controls">
-            <label style="display:flex;align-items:center;gap:6px;margin:0;">
-              <span>削除対象</span>
-              <select id="deleteYearSelect">${yearOpts}</select>
-            </label>
-            <button type="button" class="mini danger" id="btnDeleteYear">この年度のログを削除</button>
-          </div>
-        </div>
-
-        <div class="export-bar">
-          <strong style="font-size:13px;">画像で保存（PNG）</strong>
-          <select id="exportYearSelect" style="min-height:32px;padding:4px 8px;">
-            <option value="all">全期間</option>
-            <option value="range">選択範囲（${escapeHtml(rangeLabel)}）</option>
-            ${yearOpts}
-          </select>
-          <button type="button" class="mini primary" id="btnExportLogsPng">ログ一覧を表画像で保存</button>
-          <button type="button" class="mini primary" id="btnExportReportPng">実績レポート画像で保存</button>
-        </div>
-
-        <div class="compare-grid">
-          <div class="compare-box">
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <select id="rangeYearFromSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
-              <span class="muted">〜</span>
-              <select id="rangeYearToSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+      return `
+        <section class="card archive-section" id="archiveContainer">
+          <div class="archive-head">
+            <div>
+              <h3 style="margin:0;">期間比較・年度管理</h3>
+              <div class="muted">全ログと連動。複数年の合算や表・レポートのPNG保存、年度単位の削除ができます。</div>
             </div>
-            <div class="muted" style="margin-top:6px;">対象期間（${escapeHtml(rangeLabel)} / ${spanCount}年間）</div>
-            <strong>${rangeSum.hours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ ${rangeSum.inkPages}p / 完成作品 ${rangeSum.works}作品 / ログ ${rangeSum.count}件</div>
+            <div class="archive-controls">
+              <label style="display:flex;align-items:center;gap:6px;margin:0;">
+                <span>削除対象</span>
+                <select id="deleteYearSelect">${yearOpts}</select>
+              </label>
+              <button type="button" class="mini danger" id="btnDeleteYear">この年度のログを削除</button>
+            </div>
           </div>
-          <div class="compare-box">
-            <div class="muted">${escapeHtml(startY)}年 合計</div>
-            <strong>${summarizeYear(startY).hours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ ${summarizeYear(startY).inkPages}p / ログ ${summarizeYear(startY).count}件</div>
-          </div>
-          <div class="compare-box">
-            <div class="muted">${escapeHtml(endY)}年 合計</div>
-            <strong>${summarizeYear(endY).hours.toFixed(1)}h</strong>
-            <div class="muted">ペン入れ ${summarizeYear(endY).inkPages}p / ログ ${summarizeYear(endY).count}件</div>
-          </div>
-        </div>
 
-        <div class="charts-grid">
-          <div>
-            <div style="font-weight:700;margin-bottom:4px;">年ごとの作業時間（選択範囲：${escapeHtml(rangeLabel)}）</div>
-            <div class="v-chart-wrap">
-              <div class="v-chart">
-                ${yearRows.map(r => {
-                  const pct = r.minutes > 0 ? Math.max(6, Math.round((r.minutes / maxYearMin) * 100)) : 0;
-                  return `
-                    <div class="v-col">
-                      <div class="v-val">${r.hours.toFixed(1)}h<span>${r.inkPages}p</span></div>
-                      <div class="v-track">
-                        <div class="v-bar" style="height:${pct}%;opacity:${r.inRange ? '1' : '0.4'};"></div>
+          <div class="export-bar">
+            <strong style="font-size:13px;">画像で保存（PNG）</strong>
+            <select id="exportYearSelect" style="min-height:32px;padding:4px 8px;">
+              <option value="all">全期間</option>
+              <option value="range">選択範囲（${escapeHtml(rangeLabel)}）</option>
+              ${yearOpts}
+            </select>
+            <button type="button" class="mini primary" id="btnExportLogsPng">ログ一覧を表画像で保存</button>
+            <button type="button" class="mini primary" id="btnExportReportPng">実績レポート画像で保存</button>
+          </div>
+
+          <div class="compare-grid">
+            <div class="compare-box">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <select id="rangeYearFromSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+                <span class="muted">〜</span>
+                <select id="rangeYearToSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+              </div>
+              <div class="muted" style="margin-top:6px;">対象期間（${escapeHtml(rangeLabel)} / ${spanCount}年間）</div>
+              <strong>${rangeSum.hours.toFixed(1)}h</strong>
+              <div class="muted">ペン入れ ${rangeSum.inkPages}p / 完成作品 ${rangeSum.works}作品 / ログ ${rangeSum.count}件</div>
+            </div>
+            <div class="compare-box">
+              <div class="muted">${escapeHtml(startY)}年 合計</div>
+              <strong>${summarizeYear(startY).hours.toFixed(1)}h</strong>
+              <div class="muted">ペン入れ ${summarizeYear(startY).inkPages}p / ログ ${summarizeYear(startY).count}件</div>
+            </div>
+            <div class="compare-box">
+              <div class="muted">${escapeHtml(endY)}年 合計</div>
+              <strong>${summarizeYear(endY).hours.toFixed(1)}h</strong>
+              <div class="muted">ペン入れ ${summarizeYear(endY).inkPages}p / ログ ${summarizeYear(endY).count}件</div>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div>
+              <div style="font-weight:700;margin-bottom:6px;">年ごとの作業時間（選択範囲：${escapeHtml(rangeLabel)}）</div>
+              <div class="v-chart-wrap">
+                <div class="v-chart">
+                  ${yearRows.map(r => {
+                    const pct = r.minutes > 0 ? Math.max(6, Math.round((r.minutes / maxYearMin) * 100)) : 0;
+                    return `
+                      <div class="v-col">
+                        <div class="v-val">${r.hours.toFixed(1)}h<span>${r.inkPages}p</span></div>
+                        <div class="v-track">
+                          <div class="v-bar" style="height:${pct}%;opacity:${r.inRange ? '1' : '0.4'};"></div>
+                        </div>
+                        <div class="v-label" style="${r.inRange ? 'font-weight:700;color:var(--accent);' : 'color:var(--muted);'}">${escapeHtml(r.label)}</div>
                       </div>
-                      <div class="v-label" style="${r.inRange ? 'font-weight:700;color:var(--accent);' : 'color:var(--muted);'}">${escapeHtml(r.label)}</div>
-                    </div>
-                  `;
-                }).join('')}
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+                <strong>3ヶ月ごとの作業時間</strong>
+                <select id="quarterYearSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
+              </div>
+              <div class="v-chart-wrap">
+                <div class="v-chart">
+                  ${quarters.map(q => {
+                    const pct = q.minutes > 0 ? Math.max(6, Math.round((q.minutes / maxQMin) * 100)) : 0;
+                    return `
+                      <div class="v-col">
+                        <div class="v-val">${(q.minutes / 60).toFixed(1)}h<span>${q.inkPages}p</span></div>
+                        <div class="v-track">
+                          <div class="v-bar quarter" style="height:${pct}%;"></div>
+                        </div>
+                        <div class="v-label">${escapeHtml(q.label)}</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
               </div>
             </div>
           </div>
-
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px;">
-              <strong>3ヶ月ごとの作業時間</strong>
-              <select id="quarterYearSelect" style="min-height:32px;padding:4px 8px;">${yearOpts}</select>
-            </div>
-            <div class="v-chart-wrap">
-              <div class="v-chart">
-                ${quarters.map(q => {
-                  const pct = q.minutes > 0 ? Math.max(6, Math.round((q.minutes / maxQMin) * 100)) : 0;
-                  return `
-                    <div class="v-col">
-                      <div class="v-val">${(q.minutes / 60).toFixed(1)}h<span>${q.inkPages}p</span></div>
-                      <div class="v-track">
-                        <div class="v-bar quarter" style="height:${pct}%;"></div>
-                      </div>
-                      <div class="v-label">${escapeHtml(q.label)}</div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
+        </section>
       `;
+    }
 
+    function bindArchiveSectionEvents() {
       const selFrom = document.getElementById('rangeYearFromSelect');
       const selTo = document.getElementById('rangeYearToSelect');
       const selQ = document.getElementById('quarterYearSelect');
       const selDel = document.getElementById('deleteYearSelect');
       const selExp = document.getElementById('exportYearSelect');
+      if (!selFrom) return;
 
       selFrom.value = rangeYearFrom;
       selTo.value = rangeYearTo;
@@ -1554,9 +1553,9 @@
       selDel.value = deleteTargetYear;
       selExp.value = exportTargetYear;
 
-      selFrom.onchange = () => { rangeYearFrom = selFrom.value; renderArchiveSection(); };
-      selTo.onchange = () => { rangeYearTo = selTo.value; renderArchiveSection(); };
-      selQ.onchange = () => { quarterYear = selQ.value; renderArchiveSection(); };
+      selFrom.onchange = () => { rangeYearFrom = selFrom.value; renderItemsTab(); };
+      selTo.onchange = () => { rangeYearTo = selTo.value; renderItemsTab(); };
+      selQ.onchange = () => { quarterYear = selQ.value; renderItemsTab(); };
       selDel.onchange = () => { deleteTargetYear = selDel.value; };
       selExp.onchange = () => { exportTargetYear = selExp.value; };
 
@@ -1584,6 +1583,40 @@
       };
     }
 
+    function renderItemsTab() {
+      const container = document.getElementById('viewContainer');
+      const itemsHtml = !state.items.length
+        ? '<section class="card"><div class="muted">登録された作品はありません。</div></section>'
+        : `
+          <section class="card">
+            <div class="item-grid">
+              ${state.items.map(item => `
+                <div class="item-card">
+                  ${item.thumbDataUrl ? `<img class="item-thumb" src="${item.thumbDataUrl}" alt="" />` : ''}
+                  <div class="meta">
+                    <span class="badge">${TYPE_LABELS[item.type] || item.type}</span>
+                    <span class="badge ${item.status === '完了' ? 'ok' : ''}">${escapeHtml(item.status)}</span>
+                  </div>
+                  <strong>${escapeHtml(item.title)}</strong>
+                  <div class="muted">累計 ${totalItemMinutes(item)} 分 / ログ ${(item.logs || []).length}件</div>
+                  <div class="row" style="justify-content:flex-start;">
+                    <button type="button" class="mini" data-open-item="${item.id}">詳細・編集</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `;
+
+      container.innerHTML = itemsHtml + buildArchiveSectionHtml();
+
+      container.querySelectorAll('[data-open-item]').forEach(btn => {
+        btn.addEventListener('click', () => openDetail(btn.dataset.openItem));
+      });
+
+      bindArchiveSectionEvents();
+    }
+
     function render() {
       renderTabs();
       renderKpiPills();
@@ -1592,7 +1625,6 @@
       } else {
         renderCalendarTab();
       }
-      renderArchiveSection();
     }
 
     document.querySelectorAll('#mainTabs button').forEach(btn => {
