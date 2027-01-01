@@ -139,7 +139,7 @@
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .controls-row select {
       flex: 1 1 90px;
@@ -149,6 +149,33 @@
       background: #ffffff;
       font-size: 12px;
       font-weight: 700;
+    }
+    .rotate-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 6px 8px;
+      background: #f9fafb;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .rotate-row label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .rotate-row select {
+      padding: 4px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      font-size: 11px;
+      font-weight: 700;
+      background: #ffffff;
     }
     .canvas-wrap {
       display: flex;
@@ -342,6 +369,16 @@
           <option value="square">600×600（正）</option>
         </select>
       </div>
+      <div class="rotate-row">
+        <label>
+          <input type="checkbox" id="rotateOnSave" checked>
+          <span>PNG保存時に90度回転（横向き）</span>
+        </label>
+        <select id="rotateDir" aria-label="回転方向">
+          <option value="90" selected>右90°</option>
+          <option value="-90">左90°</option>
+        </select>
+      </div>
       <div class="canvas-wrap">
         <canvas id="previewCanvas" width="480" height="800"></canvas>
       </div>
@@ -406,6 +443,8 @@
         colorMode: document.getElementById("colorMode"),
         viewMode: document.getElementById("viewMode"),
         sizeMode: document.getElementById("sizeMode"),
+        rotateOnSave: document.getElementById("rotateOnSave"),
+        rotateDir: document.getElementById("rotateDir"),
         canvas: document.getElementById("previewCanvas"),
         errorBox: document.getElementById("errorBox"),
         form: document.getElementById("entryForm"),
@@ -583,48 +622,51 @@
           ctx.fillText("進捗ログ", 28, 43);
 
           const totalMin = logs.reduce((acc, x) => acc + Number(x.minutes || 0), 0);
-          ctx.font = "800 22px sans-serif";
+          ctx.font = "900 24px sans-serif";
           ctx.textAlign = "right";
           ctx.fillStyle = is4Color ? pal.yellow : pal.bg;
-          ctx.fillText(`合計 ${totalMin}分`, dims.w - 28, 43);
+          ctx.fillText(`計 ${totalMin}分`, dims.w - 28, 43);
           ctx.textAlign = "left";
 
-          let y = 84;
-          const legendW = (dims.w - 40) / 4;
+          let y = 82;
+          const legendW = (dims.w - 36) / 4;
           CATEGORIES.forEach((cat, idx) => {
-            const x = 20 + idx * legendW;
+            const x = 18 + idx * legendW;
             ctx.fillStyle = pal[cat];
-            ctx.fillRect(x, y, 18, 18);
+            ctx.fillRect(x, y, 20, 20);
             ctx.strokeStyle = cat === "キャラ" ? pal.キャラBorder : pal.fg;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x, y, 18, 18);
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(x, y, 20, 20);
             ctx.fillStyle = cat === "キャラ" ? pal.キャラText : pal.fg;
-            ctx.font = "800 16px sans-serif";
-            ctx.fillText(cat, x + 23, y + 10);
+            ctx.font = "900 18px sans-serif";
+            ctx.fillText(cat, x + 25, y + 11);
           });
 
-          y += 34;
+          y += 36;
 
           const sorted = [...logs].sort((a, b) => a.date.localeCompare(b.date) || (a.id || 0) - (b.id || 0));
-          const uniqueDates = [...new Set(sorted.map(x => x.date))].slice(-7);
+          const uniqueDates = [...new Set(sorted.map(x => x.date))].slice(-6);
 
           const showChart = viewMode === "both" || viewMode === "chart";
           const showLog = viewMode === "both" || viewMode === "log";
 
           const contentTop = y;
           const contentBottom = dims.h - 20;
+          const totalH = contentBottom - contentTop;
+
+          // 「グラフ＋ログ」時はグラフを画面半分（約50%）まで大きく表示
           const chartHeight = showChart
-            ? (viewMode === "chart" ? (contentBottom - contentTop) : Math.floor((contentBottom - contentTop) * 0.44))
+            ? (viewMode === "chart" ? totalH : Math.floor(totalH * 0.50))
             : 0;
 
           if (showChart) {
             ctx.strokeStyle = pal.fg;
             ctx.lineWidth = 3;
-            ctx.strokeRect(20, y, dims.w - 40, chartHeight);
+            ctx.strokeRect(18, y, dims.w - 36, chartHeight);
 
             if (uniqueDates.length === 0) {
               ctx.fillStyle = pal.fg;
-              ctx.font = "800 22px sans-serif";
+              ctx.font = "900 24px sans-serif";
               ctx.textAlign = "center";
               ctx.fillText("データなし", dims.w / 2, y + chartHeight / 2);
               ctx.textAlign = "left";
@@ -638,13 +680,13 @@
                 return { date: d, byCat, sum };
               });
               const maxSum = Math.max(30, ...dayTotals.map(d => d.sum));
-              const plotLeft = 34;
-              const plotRight = dims.w - 34;
-              const plotBottom = y + chartHeight - 36;
-              const plotTop = y + 22;
-              const plotH = Math.max(20, plotBottom - plotTop);
+              const plotLeft = 32;
+              const plotRight = dims.w - 32;
+              const plotBottom = y + chartHeight - 40;
+              const plotTop = y + 30;
+              const plotH = Math.max(24, plotBottom - plotTop);
               const slotW = (plotRight - plotLeft) / dayTotals.length;
-              const barW = Math.min(68, Math.max(22, slotW * 0.62));
+              const barW = Math.min(78, Math.max(26, slotW * 0.66));
 
               ctx.strokeStyle = pal.fg;
               ctx.lineWidth = 3;
@@ -661,23 +703,23 @@
                 CATEGORIES.forEach(cat => {
                   const val = dt.byCat[cat];
                   if (val <= 0) return;
-                  const bh = Math.max(6, (val / maxSum) * plotH);
+                  const bh = Math.max(8, (val / maxSum) * plotH);
                   curY -= bh;
                   ctx.fillStyle = pal[cat];
                   ctx.fillRect(bx, curY, barW, bh);
                   ctx.strokeStyle = cat === "キャラ" ? pal.キャラBorder : pal.fg;
-                  ctx.lineWidth = 2;
+                  ctx.lineWidth = 2.5;
                   ctx.strokeRect(bx, curY, barW, bh);
                 });
 
                 ctx.fillStyle = is4Color && dt.date === todayISO() ? pal.red : pal.fg;
-                ctx.font = "900 15px sans-serif";
+                ctx.font = "900 18px sans-serif";
                 ctx.textAlign = "center";
-                ctx.fillText(`${dt.sum}m`, cx, Math.max(y + 12, curY - 10));
+                ctx.fillText(`${dt.sum}分`, cx, Math.max(y + 16, curY - 12));
 
                 ctx.fillStyle = pal.fg;
-                ctx.font = "800 15px sans-serif";
-                ctx.fillText(dt.date.slice(5).replace("-", "/"), cx, plotBottom + 18);
+                ctx.font = "900 18px sans-serif";
+                ctx.fillText(dt.date.slice(5).replace("-", "/"), cx, plotBottom + 21);
                 ctx.textAlign = "left";
               });
             }
@@ -685,36 +727,48 @@
           }
 
           if (showLog) {
+            const availH = contentBottom - y;
+            const maxRows = viewMode === "log" ? 9 : 4;
             const recentLogs = [...logs]
               .sort((a, b) => b.date.localeCompare(a.date) || (b.id || 0) - (a.id || 0))
-              .slice(0, viewMode === "log" ? 10 : 5);
+              .slice(0, maxRows);
 
             if (recentLogs.length === 0) {
               ctx.fillStyle = pal.fg;
-              ctx.font = "800 22px sans-serif";
-              ctx.fillText("ログを追加するとここに表示されます", 24, y + 32);
+              ctx.font = "900 24px sans-serif";
+              ctx.fillText("ログを追加すると大きく表示", 24, y + 36);
             } else {
-              const rowH = Math.max(44, Math.floor((contentBottom - y) / recentLogs.length));
+              const rowH = Math.max(54, Math.floor(availH / recentLogs.length));
+              const boxH = Math.min(rowH - 8, 68);
+              const fontSize = dims.w >= 600 ? 30 : 28;
+
               recentLogs.forEach((item, idx) => {
                 const ry = y + idx * rowH;
-                if (ry + 30 > contentBottom) return;
+                if (ry + 36 > contentBottom) return;
                 const isToday = item.date === todayISO();
 
                 if (is4Color && isToday) {
                   ctx.fillStyle = "#FFF5F5";
-                  ctx.fillRect(20, ry, dims.w - 40, Math.min(rowH - 6, 52));
+                  ctx.fillRect(18, ry, dims.w - 36, boxH);
                 }
 
-                ctx.fillStyle = is4Color && isToday ? pal.red : (pal[item.category] === "#FFFFFF" ? pal.fg : pal[item.category]);
-                ctx.fillRect(20, ry + 2, 10, Math.min(rowH - 10, 44));
+                // 枠線（視認性アップ）
+                ctx.strokeStyle = pal.fg;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(18, ry, dims.w - 36, boxH);
 
+                // 左アクセントバー
+                ctx.fillStyle = is4Color && isToday ? pal.red : (pal[item.category] === "#FFFFFF" ? pal.fg : pal[item.category]);
+                ctx.fillRect(18, ry, 14, boxH);
+
+                const shortDate = item.date.slice(5).replace("-", "/");
                 const unit = unitForCategory(item.category);
-                const text = `${item.date.replace(/-/g, "/")} ${item.category} ${item.minutes}分${item.count}${unit}`;
+                const text = `${shortDate} ${item.category} ${item.minutes}分${item.count}${unit}`;
 
                 ctx.fillStyle = pal.fg;
-                ctx.font = "900 22px sans-serif";
+                ctx.font = `900 ${fontSize}px sans-serif`;
                 ctx.textBaseline = "middle";
-                ctx.fillText(text, 38, ry + Math.min(rowH - 6, 52) / 2, dims.w - 60);
+                ctx.fillText(text, 42, ry + boxH / 2 + 1, dims.w - 70);
               });
             }
           }
@@ -839,21 +893,40 @@
         a.remove();
       }
 
+      function getExportCanvas() {
+        if (!els.rotateOnSave.checked) {
+          return els.canvas;
+        }
+        const src = els.canvas;
+        const out = document.createElement("canvas");
+        out.width = src.height;
+        out.height = src.width;
+        const ctx = out.getContext("2d");
+        const deg = Number(els.rotateDir.value) || 90;
+
+        ctx.translate(out.width / 2, out.height / 2);
+        ctx.rotate((deg * Math.PI) / 180);
+        ctx.drawImage(src, -src.width / 2, -src.height / 2);
+        return out;
+      }
+
       els.savePngBtn.addEventListener("click", () => {
         drawCanvas();
-        const filename = `eink-progress-${todayISO()}.png`;
-        if (els.canvas.toBlob) {
-          els.canvas.toBlob((blob) => {
+        const exportCanvas = getExportCanvas();
+        const suffix = els.rotateOnSave.checked ? "-rot90" : "";
+        const filename = `eink-progress-${todayISO()}${suffix}.png`;
+        if (exportCanvas.toBlob) {
+          exportCanvas.toBlob((blob) => {
             if (blob) {
               const url = URL.createObjectURL(blob);
               triggerDownload(url, filename);
               setTimeout(() => URL.revokeObjectURL(url), 1500);
             } else {
-              triggerDownload(els.canvas.toDataURL("image/png"), filename);
+              triggerDownload(exportCanvas.toDataURL("image/png"), filename);
             }
           }, "image/png");
         } else {
-          triggerDownload(els.canvas.toDataURL("image/png"), filename);
+          triggerDownload(exportCanvas.toDataURL("image/png"), filename);
         }
       });
 
