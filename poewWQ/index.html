@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E-ink 進捗画像メーカー（4インチ対応）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      background-color: #f3f4f6;
+      color: #111827;
+      overflow-x: hidden;
+    }
+    /* E-ink風のプレビュー枠 */
+    .eink-frame {
+      background: #e5e7eb;
+      border: 6px solid #1f2937;
+      border-radius: 1rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      padding: 8px;
+    }
+    @media (min-width: 640px) {
+      .eink-frame {
+        border-width: 8px;
+        border-radius: 1.25rem;
+        padding: 12px;
+      }
+    }
+    /* PC・iPad・iPhoneすべてで2カラムを維持 */
+    .app-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+      gap: 0.625rem;
+      align-items: start;
+    }
+    @media (min-width: 640px) {
+      .app-grid {
+        grid-template-columns: minmax(0, 44%) minmax(0, 56%);
+        gap: 1rem;
+      }
+    }
+    @media (min-width: 1024px) {
+      .app-grid {
+        grid-template-columns: 420px minmax(0, 1fr);
+        gap: 1.5rem;
+      }
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background-color: #ffffff;
+      border: 2px solid #000000;
+      border-radius: 4px;
+    }
+    /* 数値入力のスピンボタンを見やすく */
+    input[type="number"] {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-12">
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-gray-200 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 bg-black text-white rounded-lg flex items-center justify-center font-black text-lg shrink-0">
+          E
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-black tracking-tight leading-none">E-ink 進捗メーカー</h1>
+          <p class="text-xs text-gray-500 mt-0.5">4インチ電子ペーパー向け 高コントラストPNG出力</p>
+        </div>
+      </div>
+
+      <!-- 右上：バックアップ操作ボタン群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="saveBadge" class="hidden sm:inline-block text-xs font-bold px-2.5 py-1.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200 mr-1">
+          自動保存：準備OK
+        </span>
+        <button type="button" id="btnExportJson"
+          class="py-1.5 px-3 bg-white hover:bg-gray-50 border-2 border-black text-black font-bold text-xs sm:text-sm rounded-lg transition-colors">
+          JSON書き出し
+        </button>
+        <label class="py-1.5 px-3 bg-white hover:bg-gray-50 border-2 border-black text-black font-bold text-xs sm:text-sm rounded-lg text-center cursor-pointer transition-colors">
+          JSON読み込み
+          <input type="file" id="inputImportJson" accept=".json,application/json" class="hidden">
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <!-- 通知トースト（alertの代わり） -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+    <div id="toastMsg" class="bg-black text-white text-sm font-bold px-5 py-3 rounded-xl shadow-xl border-2 border-white"></div>
+  </div>
+
+  <!-- メインコンテンツ -->
+  <main class="max-w-6xl mx-auto px-2 sm:px-4 pt-3 sm:pt-6 app-grid">
+
+    <!-- 左カラム：4インチ E-ink プレビュー & PNG出力（常時sticky配置） -->
+    <div class="sticky top-14 sm:top-20 space-y-3 min-w-0">
+      <section class="bg-white rounded-xl sm:rounded-2xl shadow-sm border border-gray-200 p-2.5 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
+          <h2 class="text-xs sm:text-base font-black flex items-center gap-1.5">
+            <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-black rounded-sm inline-block shrink-0"></span>
+            <span class="truncate">4インチ プレビュー</span>
+          </h2>
+        </div>
+
+        <!-- 表示モード切り替えタブ -->
+        <div class="mb-2 sm:mb-3">
+          <div class="text-[10px] sm:text-xs font-bold text-gray-500 mb-1">表示モード</div>
+          <div class="grid grid-cols-3 gap-1 sm:gap-2" id="modeTabs">
+            <button type="button" data-mode="combo" class="mode-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-black transition-colors leading-tight">
+              グラフ＋ログ
+            </button>
+            <button type="button" data-mode="log" class="mode-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-black transition-colors leading-tight">
+              ログのみ
+            </button>
+            <button type="button" data-mode="graph" class="mode-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-black transition-colors leading-tight">
+              グラフのみ
+            </button>
+          </div>
+        </div>
+
+        <!-- カラーモード切り替え -->
+        <div class="mb-2 sm:mb-3">
+          <div class="text-[10px] sm:text-xs font-bold text-gray-500 mb-1">カラーモード</div>
+          <div class="grid grid-cols-2 gap-1 sm:gap-2" id="colorTabs">
+            <button type="button" data-color="4color" class="color-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-black transition-colors flex items-center justify-center gap-1 leading-tight">
+              <span class="inline-flex items-center gap-0.5 shrink-0">
+                <span class="w-2 h-2 rounded-sm bg-black border border-gray-400"></span>
+                <span class="w-2 h-2 rounded-sm bg-white border border-gray-400"></span>
+                <span class="w-2 h-2 rounded-sm bg-[#CC0000]"></span>
+                <span class="w-2 h-2 rounded-sm bg-[#FFCC00] border border-gray-400"></span>
+              </span>
+              <span>4色</span>
+            </button>
+            <button type="button" data-color="mono" class="color-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-black transition-colors leading-tight">
+              白黒2色
+            </button>
+          </div>
+        </div>
+
+        <!-- 画面の向き・比率切り替え -->
+        <div class="mb-2.5 sm:mb-5">
+          <div class="text-[10px] sm:text-xs font-bold text-gray-500 mb-1">画像サイズ・向き</div>
+          <div class="grid grid-cols-3 gap-1 sm:gap-2" id="sizeTabs">
+            <button type="button" data-size="portrait" class="size-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-bold transition-colors leading-tight">
+              縦長<span class="hidden sm:inline"> 480×800</span>
+            </button>
+            <button type="button" data-size="landscape" class="size-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-bold transition-colors leading-tight">
+              横長<span class="hidden sm:inline"> 800×480</span>
+            </button>
+            <button type="button" data-size="square" class="size-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 text-[10px] sm:text-xs font-bold transition-colors leading-tight">
+              正方形<span class="hidden sm:inline"> 600×600</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Canvasプレビュー本体 -->
+        <div class="flex justify-center">
+          <div id="previewWrapper" class="eink-frame w-full max-w-[340px] transition-all">
+            <canvas id="einkCanvas" width="480" height="800"></canvas>
+          </div>
+        </div>
+        <p class="text-center text-[10px] sm:text-xs text-gray-500 mt-2 sm:mt-3 leading-snug" id="previewCaption">
+          ※ 黒・白・赤・黄の4色純色（高コントラスト）＋太字フォントで生成されるため、4色E-inkで滲まずくっきり表示されます。
+        </p>
+      </section>
+    </div>
+
+    <!-- 右カラム：進捗入力 & ログ一覧 -->
+    <div class="space-y-3 sm:space-y-6 min-w-0">
+
+      <!-- 1. 進捗入力カード -->
+      <section class="bg-white rounded-xl sm:rounded-2xl shadow-sm border border-gray-200 p-2.5 sm:p-5">
+        <h2 class="text-xs sm:text-base font-black mb-2.5 sm:mb-4 flex items-center gap-1.5">
+          <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-black rounded-sm inline-block shrink-0"></span>
+          進捗を追加
+        </h2>
+
+        <form id="logForm" class="space-y-2.5 sm:space-y-4">
+          <!-- 日付 -->
+          <div>
+            <label for="inputDate" class="block text-[11px] sm:text-sm font-bold text-gray-700 mb-1">日付</label>
+            <input type="date" id="inputDate" required
+              class="w-full px-2 sm:px-3.5 py-1.5 sm:py-2.5 text-xs sm:text-base font-bold border-2 border-gray-300 rounded-lg sm:rounded-xl focus:outline-none focus:border-black bg-white">
+          </div>
+
+          <!-- 項目選択（大きめボタン） -->
+          <div>
+            <label class="block text-[11px] sm:text-sm font-bold text-gray-700 mb-1">項目</label>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2" id="categoryButtons">
+              <button type="button" data-cat="ネーム" class="cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 font-black text-xs sm:text-sm transition-colors">ネーム</button>
+              <button type="button" data-cat="漫画" class="cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 font-black text-xs sm:text-sm transition-colors">漫画</button>
+              <button type="button" data-cat="イラスト" class="cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 font-black text-xs sm:text-sm transition-colors">イラスト</button>
+              <button type="button" data-cat="キャラ" class="cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 font-black text-xs sm:text-sm transition-colors">キャラ</button>
+            </div>
+          </div>
+
+          <!-- 時間と成果 -->
+          <div class="grid grid-cols-2 gap-2 sm:gap-3">
+            <div>
+              <label for="inputMinutes" class="block text-[11px] sm:text-sm font-bold text-gray-700 mb-1">時間（分）</label>
+              <div class="relative">
+                <input type="number" id="inputMinutes" min="0" max="1440" value="30" required
+                  class="w-full px-2 sm:px-3.5 py-1.5 sm:py-2.5 pr-7 sm:pr-10 text-sm sm:text-lg font-black border-2 border-gray-300 rounded-lg sm:rounded-xl focus:outline-none focus:border-black">
+                <span class="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 text-[11px] sm:text-sm font-bold text-gray-500">分</span>
+              </div>
+            </div>
+            <div>
+              <label id="amountLabel" for="inputAmount" class="block text-[11px] sm:text-sm font-bold text-gray-700 mb-1 truncate">枚数（0可）</label>
+              <div class="relative">
+                <input type="number" id="inputAmount" min="0" max="999" value="0" required
+                  class="w-full px-2 sm:px-3.5 py-1.5 sm:py-2.5 pr-7 sm:pr-10 text-sm sm:text-lg font-black border-2 border-gray-300 rounded-lg sm:rounded-xl focus:outline-none focus:border-black">
+                <span id="amountUnit" class="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 text-[11px] sm:text-sm font-bold text-gray-500">枚</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 追加＆PNG保存ボタン（全画面サイズで横並び維持） -->
+          <div class="grid grid-cols-2 gap-1.5 sm:gap-3 pt-1">
+            <button type="submit"
+              class="w-full py-2.5 sm:py-3.5 px-1 sm:px-3 bg-black hover:bg-gray-800 active:scale-[0.99] text-white font-black text-[11px] sm:text-base rounded-lg sm:rounded-xl shadow-sm transition-all leading-tight">
+              ＋ 追加する<span class="hidden sm:inline">（自動保存）</span>
+            </button>
+            <button type="button" id="btnDownloadPng"
+              class="w-full py-2.5 sm:py-3.5 px-1 sm:px-3 bg-white hover:bg-gray-50 active:scale-[0.99] text-black border-2 border-black font-black text-[11px] sm:text-base rounded-lg sm:rounded-xl shadow-sm transition-all flex items-center justify-center leading-tight">
+              <span>PNG画像を保存</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 2. 登録済みログ一覧 -->
+      <section class="bg-white rounded-xl sm:rounded-2xl shadow-sm border border-gray-200 p-2.5 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-3">
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-xs sm:text-base font-black flex items-center gap-1.5">
+              <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-black rounded-sm inline-block shrink-0"></span>
+              ログ一覧
+            </h2>
+            <span id="logCount" class="text-[10px] sm:text-xs font-bold text-gray-500 bg-gray-100 px-1.5 sm:px-2 py-0.5 rounded-full">0件</span>
+          </div>
+          <div class="flex items-center gap-2 sm:gap-3">
+            <button type="button" id="btnLoadSample" class="text-[10px] sm:text-xs font-bold text-gray-600 hover:text-black underline">
+              サンプル
+            </button>
+            <button type="button" id="btnClearAll" class="text-[10px] sm:text-xs font-bold text-red-600 hover:text-red-800 underline">
+              全削除
+            </button>
+          </div>
+        </div>
+
+        <div id="logList" class="space-y-1.5 sm:space-y-2 max-h-[360px] sm:max-h-[420px] overflow-y-auto pr-1">
+          <!-- JSで描画 -->
+        </div>
+      </section>
+
+    </div>
+
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'eink_progress_logs_v1';
+
+      // カテゴリの単位定義
+      const CATEGORY_UNIT = {
+        'ネーム': 'P',
+        '漫画': 'P',
+        'イラスト': '枚',
+        'キャラ': '人'
+      };
+
+      const CATEGORY_LABEL = {
+        'ネーム': 'ページ数（0可）',
+        '漫画': 'ページ数（0可）',
+        'イラスト': '枚数（0可）',
+        'キャラ': '人数（0可）'
+      };
+
+      // 4色E-ink向けパレット（滲みにくい純色）
+      const EINK_COLORS = {
+        black: '#000000',
+        white: '#FFFFFF',
+        red: '#CC0000',
+        yellow: '#FFCC00'
+      };
+
+      // 項目ごとの4色スタイル定義
+      const CATEGORY_ORDER = ['ネーム', '漫画', 'イラスト', 'キャラ'];
+      const CATEGORY_STYLE_4C = {
+        'ネーム': { fill: EINK_COLORS.black, text: EINK_COLORS.white, stroke: EINK_COLORS.black },
+        '漫画': { fill: EINK_COLORS.red, text: EINK_COLORS.white, stroke: EINK_COLORS.red },
+        'イラスト': { fill: EINK_COLORS.yellow, text: EINK_COLORS.black, stroke: EINK_COLORS.black },
+        'キャラ': { fill: EINK_COLORS.white, text: EINK_COLORS.red, stroke: EINK_COLORS.red }
+      };
+
+      // 画面サイズ定義
+      const CANVAS_SIZES = {
+        portrait: { w: 480, h: 800, maxWidthClass: 'max-w-[340px]' },
+        landscape: { w: 800, h: 480, maxWidthClass: 'max-w-[560px]' },
+        square: { w: 600, h: 600, maxWidthClass: 'max-w-[420px]' }
+      };
+
+      // アプリの状態
+      let state = {
+        logs: [],
+        selectedCategory: 'イラスト',
+        mode: 'combo',     // 'combo' | 'log' | 'graph'
+        colorMode: '4color', // '4color' | 'mono'（デフォルト4色）
+        size: 'portrait'   // 'portrait' | 'landscape' | 'square'
+      };
+
+      // DOM要素
+      const inputDate = document.getElementById('inputDate');
+      const inputMinutes = document.getElementById('inputMinutes');
+      const inputAmount = document.getElementById('inputAmount');
+      const amountLabel = document.getElementById('amountLabel');
+      const amountUnit = document.getElementById('amountUnit');
+      const logForm = document.getElementById('logForm');
+      const logList = document.getElementById('logList');
+      const logCount = document.getElementById('logCount');
+      const saveBadge = document.getElementById('saveBadge');
+      const canvas = document.getElementById('einkCanvas');
+      const ctx = canvas.getContext('2d');
+      const previewWrapper = document.getElementById('previewWrapper');
+      const previewCaption = document.getElementById('previewCaption');
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toastMsg');
+
+      // 今日の日付（YYYY-MM-DD）を取得
+      function getTodayISO() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      // 日付文字列に日数を加算して YYYY-MM-DD で返す
+      function addDays(isoStr, offset) {
+        const [y, m, d] = isoStr.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        dt.setDate(dt.getDate() + offset);
+        const ny = dt.getFullYear();
+        const nm = String(dt.getMonth() + 1).padStart(2, '0');
+        const nd = String(dt.getDate()).padStart(2, '0');
+        return `${ny}-${nm}-${nd}`;
+      }
+
+      // YYYY-MM-DD を YYYY/MM/DD に変換
+      function formatSlashDate(isoStr) {
+        return isoStr.replace(/-/g, '/');
+      }
+
+      // YYYY-MM-DD を M/D に変換
+      function formatShortDate(isoStr) {
+        const parts = isoStr.split('-');
+        return `${Number(parts[1])}/${Number(parts[2])}`;
+      }
+
+      // トースト通知
+      let toastTimer = null;
+      function showToast(message) {
+        toastMsg.textContent = message;
+        toast.classList.remove('opacity-0');
+        toast.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove('opacity-100');
+          toast.classList.add('opacity-0');
+        }, 2400);
+      }
+
+      // localStorageへ保存
+      function saveToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.logs));
+          const now = new Date();
+          const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          saveBadge.textContent = `自動保存済（${t}）`;
+        } catch (err) {
+          console.error(err);
+          saveBadge.textContent = '保存に失敗しました';
+        }
+      }
+
+      // localStorageから読み込み
+      function loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              state.logs = parsed;
+              return true;
+            }
+          }
+        } catch (err) {
+          console.error(err);
+        }
+        return false;
+      }
+
+      // サンプルデータを生成
+      function getSampleLogs() {
+        const today = getTodayISO();
+        return [
+          {
+            id: 'sample-1',
+            date: today,
+            category: 'イラスト',
+            minutes: 30,
+            amount: 0,
+            unit: '枚',
+            createdAt: Date.now()
+          },
+          {
+            id: 'sample-2',
+            date: addDays(today, -1),
+            category: '漫画',
+            minutes: 90,
+            amount: 2,
+            unit: 'P',
+            createdAt: Date.now() - 86400000
+          }
+        ];
+      }
+
+      // ログを日付降順・作成日時降順にソート
+      function getSortedLogs() {
+        return [...state.logs].sort((a, b) => {
+          if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+      }
+
+      // 1行ログ表示テキスト生成（例: 2027/01/01 イラスト 30分 0枚）
+      function formatLogLine(log) {
+        const unit = log.unit || CATEGORY_UNIT[log.category] || '';
+        return `${formatSlashDate(log.date)} ${log.category} ${log.minutes}分 ${log.amount}${unit}`;
+      }
+
+      // UIの選択ボタン状態を更新
+      function updateCategoryUI() {
+        const buttons = document.querySelectorAll('.cat-btn');
+        buttons.forEach(btn => {
+          const isActive = btn.dataset.cat === state.selectedCategory;
+          if (isActive) {
+            btn.className = 'cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-black bg-black text-white font-black text-xs sm:text-sm transition-colors';
+          } else {
+            btn.className = 'cat-btn py-1.5 sm:py-2.5 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-gray-300 bg-white text-gray-800 hover:border-black font-black text-xs sm:text-sm transition-colors';
+          }
+        });
+        amountLabel.textContent = CATEGORY_LABEL[state.selectedCategory];
+        amountUnit.textContent = CATEGORY_UNIT[state.selectedCategory];
+      }
+
+      function updateModeUI() {
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+          const isActive = btn.dataset.mode === state.mode;
+          if (isActive) {
+            btn.className = 'mode-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-black bg-black text-white text-[10px] sm:text-xs font-black transition-colors leading-tight';
+          } else {
+            btn.className = 'mode-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-gray-300 bg-white text-gray-800 hover:border-black text-[10px] sm:text-xs font-black transition-colors leading-tight';
+          }
+        });
+      }
+
+      function updateColorUI() {
+        document.querySelectorAll('.color-btn').forEach(btn => {
+          const isActive = btn.dataset.color === state.colorMode;
+          if (isActive) {
+            btn.className = 'color-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-black bg-black text-white text-[10px] sm:text-xs font-black transition-colors flex items-center justify-center gap-1 leading-tight';
+          } else {
+            btn.className = 'color-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-gray-300 bg-white text-gray-800 hover:border-black text-[10px] sm:text-xs font-black transition-colors flex items-center justify-center gap-1 leading-tight';
+          }
+        });
+        previewCaption.textContent = state.colorMode === '4color'
+          ? '※ 黒・白・赤・黄の4色純色（高コントラスト）＋太字フォントで生成されるため、4色E-inkで滲まずくっきり表示されます。'
+          : '※ 白背景（#FFFFFF）× 真っ黒（#000000）× 太字フォントで生成されるため、白黒E-inkで文字が潰れずくっきり表示されます。';
+      }
+
+      function updateSizeUI() {
+        document.querySelectorAll('.size-btn').forEach(btn => {
+          const isActive = btn.dataset.size === state.size;
+          if (isActive) {
+            btn.className = 'size-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-black bg-black text-white text-[10px] sm:text-xs font-bold transition-colors leading-tight';
+          } else {
+            btn.className = 'size-btn py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl border-2 border-gray-300 bg-white text-gray-800 hover:border-black text-[10px] sm:text-xs font-bold transition-colors leading-tight';
+          }
+        });
+        const cfg = CANVAS_SIZES[state.size];
+        previewWrapper.className = `eink-frame w-full ${cfg.maxWidthClass} transition-all`;
+      }
+
+      // 登録済みログ一覧を描画
+      function renderLogList() {
+        const sorted = getSortedLogs();
+        logCount.textContent = `${sorted.length}件`;
+        logList.innerHTML = '';
+
+        if (sorted.length === 0) {
+          logList.innerHTML = `
+            <div class="text-center py-6 px-3 bg-gray-50 rounded-xl border border-dashed border-gray-300">
+              <p class="text-sm font-bold text-gray-500">まだログがありません</p>
+              <p class="text-xs text-gray-400 mt-1">上のフォームから追加するか、「サンプルデータを入れる」を押してください。</p>
+            </div>
+          `;
+          return;
+        }
+
+        sorted.forEach(log => {
+          const row = document.createElement('div');
+          const isToday = log.date === getTodayISO();
+          const style4 = CATEGORY_STYLE_4C[log.category] || CATEGORY_STYLE_4C['ネーム'];
+          const badgeStyle = state.colorMode === '4color'
+            ? `background:${style4.fill}; color:${style4.text}; border:1.5px solid ${style4.stroke};`
+            : `background:#000000; color:#FFFFFF; border:1.5px solid #000000;`;
+          const todayClass = (isToday && state.colorMode === '4color')
+            ? 'border-l-4 border-l-[#CC0000] bg-red-50/40'
+            : '';
+
+          row.className = `flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200 ${todayClass}`;
+          const unit = log.unit || CATEGORY_UNIT[log.category] || '';
+          row.innerHTML = `
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-gray-500 flex items-center gap-1.5">
+                <span>${formatSlashDate(log.date)}</span>
+                ${isToday && state.colorMode === '4color' ? '<span class="text-[10px] font-black text-[#CC0000]">TODAY</span>' : ''}
+              </div>
+              <div class="text-sm font-black text-gray-900 truncate mt-0.5">
+                <span class="inline-block text-xs px-2 py-0.5 rounded mr-1.5 font-black" style="${badgeStyle}">${log.category}</span>
+                ${log.minutes}分 / ${log.amount}${unit}
+              </div>
+            </div>
+            <button type="button" data-id="${log.id}" class="btn-del shrink-0 px-3 py-1.5 text-xs font-bold text-red-600 bg-white hover:bg-red-50 border border-red-200 rounded-lg transition-colors">
+              削除
+            </button>
+          `;
+          row.querySelector('.btn-del').addEventListener('click', () => {
+            state.logs = state.logs.filter(item => item.id !== log.id);
+            saveToStorage();
+            renderLogList();
+            drawEinkCanvas();
+            showToast('ログを削除しました');
+          });
+          logList.appendChild(row);
+        });
+      }
+
+      // 直近7日間の作業時間（分）を項目別・合計で集計
+      function getLast7DaysData() {
+        const sorted = getSortedLogs();
+        const baseDate = sorted.length > 0 && sorted[0].date > getTodayISO()
+          ? sorted[0].date
+          : getTodayISO();
+
+        const days = [];
+        const map = {};
+        for (let i = 6; i >= 0; i--) {
+          const d = addDays(baseDate, -i);
+          map[d] = { total: 0, byCat: { 'ネーム': 0, '漫画': 0, 'イラスト': 0, 'キャラ': 0 } };
+          days.push(d);
+        }
+        state.logs.forEach(log => {
+          if (map.hasOwnProperty(log.date)) {
+            const m = Number(log.minutes) || 0;
+            map[log.date].total += m;
+            if (map[log.date].byCat.hasOwnProperty(log.category)) {
+              map[log.date].byCat[log.category] += m;
+            }
+          }
+        });
+        return days.map(d => ({
+          date: d,
+          label: formatShortDate(d),
+          minutes: map[d].total,
+          byCat: map[d].byCat
+        }));
+      }
+      // Canvas描画用：項目別の凡例（レジェンド）を描画
+      function drawLegend(x, y, w) {
+        if (state.colorMode !== '4color') return;
+        const itemW = w / CATEGORY_ORDER.length;
+        CATEGORY_ORDER.forEach((cat, idx) => {
+          const st = CATEGORY_STYLE_4C[cat];
+          const lx = x + idx * itemW;
+          ctx.fillStyle = st.fill;
+          ctx.fillRect(lx, y, 16, 16);
+          ctx.strokeStyle = st.stroke;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(lx, y, 16, 16);
+
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.font = '900 16px "Noto Sans JP", "Inter", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(cat, lx + 21, y + 8.5);
+        });
+      }
+
+      // Canvas描画用：ログ1行を項目バッジ＋テキストで描画
+      function drawLogRow(log, x, y, w, h, fontSize, isToday) {
+        const is4c = state.colorMode === '4color';
+        const st = CATEGORY_STYLE_4C[log.category] || CATEGORY_STYLE_4C['ネーム'];
+
+        // 今日（最新）の行は赤い左ラインで強調
+        if (is4c && isToday) {
+          ctx.fillStyle = EINK_COLORS.red;
+          ctx.fillRect(x, y + 5, 6, h - 14);
+        }
+
+        const startX = (is4c && isToday) ? x + 14 : x;
+        const centerY = y + h / 2 - 2;
+        const dateStr = formatSlashDate(log.date);
+        const unit = log.unit || CATEGORY_UNIT[log.category] || '';
+        const detailStr = `${log.minutes}分 ${log.amount}${unit}`;
+
+        if (!is4c) {
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.font = `900 ${fontSize}px "Noto Sans JP", "Inter", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(formatLogLine(log), startX, centerY, w);
+        } else {
+          // 日付
+          ctx.fillStyle = isToday ? EINK_COLORS.red : EINK_COLORS.black;
+          ctx.font = `900 ${Math.max(16, fontSize - 3)}px "Noto Sans JP", "Inter", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          const dateW = ctx.measureText(dateStr).width;
+          ctx.fillText(dateStr, startX, centerY);
+
+          // カテゴリバッジ（4色）
+          const badgeX = startX + dateW + 10;
+          const badgeFont = Math.max(14, fontSize - 5);
+          ctx.font = `900 ${badgeFont}px "Noto Sans JP", "Inter", sans-serif`;
+          const textW = ctx.measureText(log.category).width;
+          const badgeW = textW + 14;
+          const badgeH = badgeFont + 12;
+          const badgeY = centerY - badgeH / 2;
+
+          ctx.fillStyle = st.fill;
+          ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+          ctx.strokeStyle = st.stroke;
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
+
+          ctx.fillStyle = st.text;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(log.category, badgeX + badgeW / 2, centerY + 0.5);
+
+          // 時間と成果
+          const detailX = badgeX + badgeW + 10;
+          const remainW = Math.max(40, (x + w) - detailX);
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.font = `900 ${fontSize}px "Noto Sans JP", "Inter", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(detailStr, detailX, centerY, remainW);
+        }
+
+        // 下線
+        ctx.strokeStyle = EINK_COLORS.black;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y + h - 2);
+        ctx.lineTo(x + w, y + h - 2);
+        ctx.stroke();
+      }
+
+      // Canvas描画用：太い棒グラフを描画（4色時は項目別積み上げ）
+      function drawBarChart(x, y, w, h, data) {
+        const is4c = state.colorMode === '4color';
+        const maxVal = Math.max(60, ...data.map(d => d.minutes));
+        const topPad = 36;
+        const bottomPad = 34;
+        const chartH = h - topPad - bottomPad;
+        const baseY = y + topPad + chartH;
+
+        // ベースライン
+        ctx.strokeStyle = EINK_COLORS.black;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x, baseY);
+        ctx.lineTo(x + w, baseY);
+        ctx.stroke();
+
+        const colW = w / data.length;
+        const barW = Math.min(54, colW * 0.64);
+        const todayStr = getTodayISO();
+
+        data.forEach((d, idx) => {
+          const cx = x + colW * idx + colW / 2;
+          const bx = cx - barW / 2;
+          const totalH = d.minutes > 0 ? Math.max(8, (d.minutes / maxVal) * chartH) : 0;
+          const topY = baseY - totalH;
+
+          if (totalH > 0) {
+            if (!is4c) {
+              ctx.fillStyle = EINK_COLORS.black;
+              ctx.fillRect(bx, topY, barW, totalH);
+            } else {
+              // 4色モード：項目別の積み上げ棒グラフ
+              let currY = baseY;
+              CATEGORY_ORDER.forEach(cat => {
+                const val = d.byCat[cat] || 0;
+                if (val <= 0) return;
+                const segH = (val / d.minutes) * totalH;
+                const sy = currY - segH;
+                const st = CATEGORY_STYLE_4C[cat];
+
+                ctx.fillStyle = st.fill;
+                ctx.fillRect(bx, sy, barW, segH);
+                ctx.strokeStyle = EINK_COLORS.black;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(bx, sy, barW, segH);
+
+                // キャラ（白塗り）がひと目で分かるように赤い内枠
+                if (cat === 'キャラ' && segH >= 8) {
+                  ctx.strokeStyle = EINK_COLORS.red;
+                  ctx.lineWidth = 2.5;
+                  ctx.strokeRect(bx + 2.5, sy + 2.5, barW - 5, segH - 5);
+                }
+                currY = sy;
+              });
+            }
+          } else {
+            ctx.fillStyle = EINK_COLORS.black;
+            ctx.fillRect(bx, baseY - 3, barW, 3);
+          }
+
+          // バー上の分数
+          ctx.fillStyle = (is4c && d.date === todayStr) ? EINK_COLORS.red : EINK_COLORS.black;
+          ctx.font = '900 22px "Noto Sans JP", "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(String(d.minutes), cx, (totalH > 0 ? topY : baseY - 4) - 4);
+
+          // 日付ラベル
+          ctx.font = '900 20px "Noto Sans JP", "Inter", sans-serif';
+          ctx.textBaseline = 'top';
+          ctx.fillText(d.label, cx, baseY + 8);
+        });
+      }
+
+      // E-ink向け高コントラストCanvas描画
+      function drawEinkCanvas() {
+        const cfg = CANVAS_SIZES[state.size];
+        canvas.width = cfg.w;
+        canvas.height = cfg.h;
+
+        const W = cfg.w;
+        const H = cfg.h;
+        const pad = 24;
+        const is4c = state.colorMode === '4color';
+        const todayStr = getTodayISO();
+
+        // 1. 完全な白背景
+        ctx.fillStyle = EINK_COLORS.white;
+        ctx.fillRect(0, 0, W, H);
+
+        // 2. 外枠（くっきり黒）
+        ctx.strokeStyle = EINK_COLORS.black;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(8, 8, W - 16, H - 16);
+
+        const sorted = getSortedLogs();
+        const weekData = getLast7DaysData();
+        const totals = getTotals();
+
+        // ヘッダー帯
+        const headerH = 56;
+        ctx.fillStyle = EINK_COLORS.black;
+        ctx.fillRect(8, 8, W - 16, headerH);
+
+        // 4色モード時はヘッダー下に赤いアクセントライン
+        if (is4c) {
+          ctx.fillStyle = EINK_COLORS.red;
+          ctx.fillRect(8, 8 + headerH - 6, W - 16, 6);
+        }
+
+        ctx.fillStyle = EINK_COLORS.white;
+        ctx.font = '900 26px "Noto Sans JP", "Inter", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const modeTitle =
+          state.mode === 'combo' ? '作業進捗ログ＆グラフ' :
+          state.mode === 'log' ? '作業進捗ログ' : '直近7日間グラフ';
+        ctx.fillText(modeTitle, pad, 8 + headerH / 2 + 1);
+
+        // 右上に合計時間（4色時は黄色で強調）
+        ctx.textAlign = 'right';
+        ctx.fillStyle = is4c ? EINK_COLORS.yellow : EINK_COLORS.white;
+        ctx.font = '900 22px "Noto Sans JP", "Inter", sans-serif';
+        ctx.fillText(`計 ${totals.totalMinutes}分`, W - pad, 8 + headerH / 2 + 1);
+
+        const contentTop = 8 + headerH + 18;
+        const contentW = W - pad * 2;
+        const contentH = H - contentTop - 20;
+
+        // データが空の場合
+        if (state.logs.length === 0) {
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.font = '900 30px "Noto Sans JP", "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('ログがありません', W / 2, contentTop + contentH / 2 - 20);
+          ctx.font = '700 20px "Noto Sans JP", "Inter", sans-serif';
+          ctx.fillText('右のフォームから追加してください', W / 2, contentTop + contentH / 2 + 24);
+          return;
+        }
+
+        // ---- モードA: グラフ＋ログ（おすすめ） ----
+        if (state.mode === 'combo') {
+          if (state.size === 'landscape') {
+            const leftW = Math.floor(contentW * 0.46);
+            const rightX = pad + leftW + 24;
+            const rightW = contentW - leftW - 24;
+
+            ctx.fillStyle = EINK_COLORS.black;
+            ctx.font = '900 20px "Noto Sans JP", "Inter", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('■ 直近7日間（分）', pad, contentTop);
+            if (is4c) drawLegend(pad, contentTop + 26, leftW);
+            const chartOffset = is4c ? 48 : 26;
+            drawBarChart(pad, contentTop + chartOffset, leftW, contentH - chartOffset - 10, weekData);
+
+            // 中央の縦区切り線
+            ctx.strokeStyle = EINK_COLORS.black;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(pad + leftW + 12, contentTop);
+            ctx.lineTo(pad + leftW + 12, H - 24);
+            ctx.stroke();
+
+            // 右側：直近ログ
+            ctx.fillStyle = EINK_COLORS.black;
+            ctx.font = '900 20px "Noto Sans JP", "Inter", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('■ 最近のログ', rightX, contentTop);
+
+            const maxRows = 6;
+            const rowH = 54;
+            sorted.slice(0, maxRows).forEach((log, idx) => {
+              const ry = contentTop + 34 + idx * rowH;
+              if (ry + rowH > H - 18) return;
+              drawLogRow(log, rightX, ry, rightW, rowH, 19, log.date === todayStr);
+            });
+          } else {
+            const chartAreaH = state.size === 'portrait' ? 280 : 230;
+            ctx.fillStyle = EINK_COLORS.black;
+            ctx.font = '900 22px "Noto Sans JP", "Inter", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('■ 直近7日間の作業時間（分）', pad, contentTop);
+            if (is4c) drawLegend(pad, contentTop + 28, contentW);
+            const chartOffset = is4c ? 48 : 26;
+            drawBarChart(pad, contentTop + chartOffset, contentW, chartAreaH - chartOffset, weekData);
+
+            // 区切り線
+            const listTop = contentTop + chartAreaH + 14;
+            ctx.strokeStyle = EINK_COLORS.black;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(pad, listTop);
+            ctx.lineTo(W - pad, listTop);
+            ctx.stroke();
+
+            ctx.fillStyle = EINK_COLORS.black;
+            ctx.font = '900 22px "Noto Sans JP", "Inter", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('■ 直近の進捗ログ', pad, listTop + 14);
+
+            const startY = listTop + 48;
+            const rowH = state.size === 'portrait' ? 58 : 48;
+            sorted.forEach((log, idx) => {
+              const ry = startY + idx * rowH;
+              if (ry + rowH > H - 18) return;
+              const fSize = state.size === 'portrait' ? 22 : 20;
+              drawLogRow(log, pad, ry, contentW, rowH, fSize, log.date === todayStr);
+            });
+          }
+        }
+
+        // ---- モードB: ログのみ（デカ文字） ----
+        else if (state.mode === 'log') {
+          const rowH = state.size === 'portrait' ? 68 : 58;
+          const fontSize = state.size === 'landscape' ? 26 : 23;
+          sorted.forEach((log, idx) => {
+            const ry = contentTop + idx * rowH;
+            if (ry + rowH > H - 18) return;
+            drawLogRow(log, pad, ry, contentW, rowH, fontSize, log.date === todayStr);
+          });
+        }
+
+        // ---- モードC: グラフのみ＋合計サマリー ----
+        else if (state.mode === 'graph') {
+          const summaryH = state.size === 'portrait' ? 210 : 120;
+          const chartH = contentH - summaryH - 20;
+
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.font = '900 24px "Noto Sans JP", "Inter", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText('■ 直近7日間の作業時間（分）', pad, contentTop);
+          if (is4c) drawLegend(pad, contentTop + 32, contentW);
+          const chartOffset = is4c ? 56 : 34;
+          drawBarChart(pad, contentTop + chartOffset, contentW, chartH - chartOffset, weekData);
+
+          // 合計サマリー枠
+          const boxY = H - summaryH - 20;
+          if (is4c) {
+            ctx.fillStyle = EINK_COLORS.yellow;
+            ctx.fillRect(pad, boxY, contentW, summaryH);
+          }
+          ctx.strokeStyle = EINK_COLORS.black;
+          ctx.lineWidth = 4;
+          ctx.strokeRect(pad, boxY, contentW, summaryH);
+
+          ctx.fillStyle = EINK_COLORS.black;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          if (state.size === 'portrait') {
+            ctx.font = '900 32px "Noto Sans JP", "Inter", sans-serif';
+            ctx.fillText(`合計 ${totals.totalMinutes} 分`, W / 2, boxY + 52);
+
+            ctx.strokeStyle = EINK_COLORS.black;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(pad + 20, boxY + 95);
+            ctx.lineTo(W - pad - 20, boxY + 95);
+            ctx.stroke();
+
+            ctx.font = '900 28px "Noto Sans JP", "Inter", sans-serif';
+            ctx.fillText(`漫画/ネーム ${totals.totalP}P`, W / 2, boxY + 132);
+            ctx.fillText(`イラスト ${totals.totalIllust}枚 / キャラ ${totals.totalChara}人`, W / 2, boxY + 174);
+          } else {
+            ctx.font = '900 28px "Noto Sans JP", "Inter", sans-serif';
+            ctx.fillText(`合計 ${totals.totalMinutes}分`, W / 2, boxY + 40);
+            ctx.font = '900 24px "Noto Sans JP", "Inter", sans-serif';
+            ctx.fillText(`漫画/ネーム ${totals.totalP}P  |  イラスト ${totals.totalIllust}枚  |  キャラ ${totals.totalChara}人`, W / 2, boxY + 84, contentW - 16);
+          }
+        }
+      }
+
+      // ---- イベントリスナー ----
+
+      // カテゴリボタン
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedCategory = btn.dataset.cat;
+          updateCategoryUI();
+        });
+      });
+
+      // 表示モードボタン
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.mode = btn.dataset.mode;
+          updateModeUI();
+          drawEinkCanvas();
+        });
+      });
+
+      // カラーモードボタン
+      document.querySelectorAll('.color-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.colorMode = btn.dataset.color;
+          updateColorUI();
+          renderLogList();
+          drawEinkCanvas();
+        });
+      });
+
+      // 画面サイズボタン
+      document.querySelectorAll('.size-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.size = btn.dataset.size;
+          updateSizeUI();
+          drawEinkCanvas();
+        });
+      });
+
+      // ログ追加フォーム
+      logForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const date = inputDate.value || getTodayISO();
+        const minutes = Math.max(0, parseInt(inputMinutes.value, 10) || 0);
+        const amount = Math.max(0, parseInt(inputAmount.value, 10) || 0);
+        const category = state.selectedCategory;
+        const unit = CATEGORY_UNIT[category];
+
+        const newLog = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          date,
+          category,
+          minutes,
+          amount,
+          unit,
+          createdAt: Date.now()
+        };
+
+        state.logs.push(newLog);
+        saveToStorage();
+        renderLogList();
+        drawEinkCanvas();
+        showToast('追加して自動保存しました');
+      });
+
+      // JSONエクスポート
+      document.getElementById('btnExportJson').addEventListener('click', () => {
+        const payload = {
+          app: 'eink_progress_tracker',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          logs: state.logs
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `eink_progress_${getTodayISO().replace(/-/g, '')}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('JSONバックアップを保存しました');
+      });
+
+      // JSONインポート
+      document.getElementById('inputImportJson').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            const logs = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.logs) ? parsed.logs : null);
+            if (!logs) {
+              showToast('形式が正しくないJSONです');
+              return;
+            }
+            state.logs = logs.map((item, idx) => ({
+              id: item.id || `imp-${Date.now()}-${idx}`,
+              date: item.date || getTodayISO(),
+              category: item.category || 'イラスト',
+              minutes: Number(item.minutes) || 0,
+              amount: Number(item.amount) || 0,
+              unit: item.unit || CATEGORY_UNIT[item.category] || '',
+              createdAt: item.createdAt || Date.now()
+            }));
+            saveToStorage();
+            renderLogList();
+            drawEinkCanvas();
+            showToast(`${state.logs.length}件のログを読み込みました`);
+          } catch (err) {
+            console.error(err);
+            showToast('JSONの読み込みに失敗しました');
+          } finally {
+            e.target.value = '';
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      // サンプルデータ挿入
+      document.getElementById('btnLoadSample').addEventListener('click', () => {
+        state.logs = getSampleLogs();
+        saveToStorage();
+        renderLogList();
+        drawEinkCanvas();
+        showToast('サンプルデータを入れました');
+      });
+
+      // 全データ削除
+      document.getElementById('btnClearAll').addEventListener('click', () => {
+        if (state.logs.length === 0) return;
+        state.logs = [];
+        saveToStorage();
+        renderLogList();
+        drawEinkCanvas();
+        showToast('すべてのログを削除しました');
+      });
+
+      // PNGダウンロード
+      document.getElementById('btnDownloadPng').addEventListener('click', () => {
+        drawEinkCanvas();
+        const url = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `eink_progress_${state.mode}_${state.size}_${getTodayISO().replace(/-/g, '')}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('PNG画像を保存しました');
+      });
+
+      // ---- 初期化 ----
+      inputDate.value = getTodayISO();
+      const loaded = loadFromStorage();
+      if (!loaded) {
+        // 初回起動時は見た目がすぐわかるようにサンプルを2件入れる
+        state.logs = getSampleLogs();
+        saveToStorage();
+      }
+      updateCategoryUI();
+      updateModeUI();
+      updateColorUI();
+      updateSizeUI();
+      renderLogList();
+
+      // Webフォント読み込み完了後に再描画して綺麗に表示
+      drawEinkCanvas();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          drawEinkCanvas();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
