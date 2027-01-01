@@ -365,8 +365,8 @@
           <option value="log">ログのみ</option>
         </select>
         <select id="sizeMode" aria-label="画像サイズ">
-          <option value="eink42_h" selected>400×300（4.2型横）</option>
-          <option value="eink42_v">300×400（4.2型縦）</option>
+          <option value="eink42_v" selected>300×400（4.2型縦）</option>
+          <option value="eink42_h">400×300（4.2型横）</option>
           <option value="portrait">480×800（縦）</option>
           <option value="landscape">800×480（横）</option>
           <option value="square">600×600（正）</option>
@@ -374,8 +374,8 @@
       </div>
       <div class="rotate-row">
         <label>
-          <input type="checkbox" id="rotateOnSave">
-          <span>PNG保存時に90度回転</span>
+          <input type="checkbox" id="rotateOnSave" checked>
+          <span>PNG保存時に90度回転（横向き）</span>
         </label>
         <select id="rotateDir" aria-label="回転方向">
           <option value="90" selected>右90°</option>
@@ -383,7 +383,7 @@
         </select>
       </div>
       <div class="canvas-wrap">
-        <canvas id="previewCanvas" width="400" height="300"></canvas>
+        <canvas id="previewCanvas" width="300" height="400"></canvas>
       </div>
       <div class="error-box" id="errorBox"></div>
     </section>
@@ -597,11 +597,11 @@
       }
 
       function getDimensions(sizeMode) {
-        if (sizeMode === "eink42_v") return { w: 300, h: 400 };
+        if (sizeMode === "eink42_h") return { w: 400, h: 300 };
         if (sizeMode === "portrait") return { w: 480, h: 800 };
         if (sizeMode === "landscape") return { w: 800, h: 480 };
         if (sizeMode === "square") return { w: 600, h: 600 };
-        return { w: 400, h: 300 };
+        return { w: 300, h: 400 };
       }
 
       function renderToCanvas(targetCanvas, options = {}) {
@@ -939,7 +939,7 @@
         renderToCanvas(workCanvas, { is4Color });
         const exportCanvas = applyRotationIfNeeded(workCanvas);
         const colorTag = forceBw ? "-bw" : (is4Color ? "-4c" : "-bw");
-        const rotTag = els.rotateOnSave.checked ? "-rot90" : "";
+        const rotTag = els.rotateOnSave.checked ? `-rot${els.rotateDir.value}` : "";
         const filename = `eink42-${todayISO()}${colorTag}${rotTag}.png`;
 
         if (exportCanvas.toBlob) {
